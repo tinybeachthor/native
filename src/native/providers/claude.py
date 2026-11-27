@@ -13,9 +13,21 @@ import anthropic
 
 from native.providers.base import Prompt, ProviderError, ProviderResult
 
-DEFAULT_MODEL = "claude-opus-5-5"
-DEFAULT_EFFORT = "low"
+DEFAULT_MODEL = "claude-haiku-5-5"
+DEFAULT_EFFORT = "low"  # explicit: Haiku 5.5 and Opus 5.5 default to "medium"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+# Models that accept the server-side refusal fallback (`fallbacks`). Haiku 5.5 does not:
+# a safety decline there surfaces as a ProviderError for that unit.
+SERVER_FALLBACK_MODELS = frozenset(
+    {
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+    }
+)
 
 
 class ClaudeProvider:
@@ -26,13 +38,17 @@ class ClaudeProvider:
         model: str = DEFAULT_MODEL,
         effort: str = DEFAULT_EFFORT,
         max_tokens: int = 16000,
-        refusal_fallback: bool = True,
+        refusal_fallback: bool | None = None,
         client: anthropic.Anthropic | None = None,
     ):
+        supported = model in SERVER_FALLBACK_MODELS
+        if refusal_fallback and not supported:
+            raise ValueError(f"{model} does not support the server-side refusal fallback")
         self.model = model
         self.effort = effort
         self.max_tokens = max_tokens
-        self.refusal_fallback = refusal_fallback
+        self.refusal_fallback = supported if refusal_fallback is None else refusal_fallback
+        """None (default) means: on whenever the model supports it."""
         self._client = client
 
     @property

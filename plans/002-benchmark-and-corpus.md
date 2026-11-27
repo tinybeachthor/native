@@ -116,10 +116,11 @@ the final prototype comparison; native speakers needed for sk and es-MX.
 ## Benchmark arms
 
 - Baseline: source copied as-is (sanity floor for chrF/QA).
-- Claude Opus 5.5 at `effort: low` and `medium`, prompt v1, no termbase.
+- Claude Haiku 5.5 (the default) at `effort: low` and `medium`, prompt v1, no termbase.
 - Same + termbase injection.
 - Same + validation/repair loop.
-- Claude Sonnet 5.5 / Haiku 5.5 arms for cost comparison.
+- Claude Sonnet 5.5 / Opus 5.5 arms for quality comparison (does the extra cost buy
+  measurably better translations?).
 - (optional) Local open-weight model with greedy decoding, for the determinism study.
 
 ## Harness

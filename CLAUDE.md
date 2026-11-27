@@ -39,7 +39,7 @@ making design changes.
   severity, fixture tests in `tests/qa/`, and is calibrated against Firefox human
   references (a rule firing on > 2% of references is wrong or must be a warning).
 - Fluent is parsed with `fluent.syntax`; never manipulate FTL with regexes.
-- Use the official `anthropic` SDK; default model `claude-opus-5-5` unless a
+- Use the official `anthropic` SDK; default model `claude-haiku-5-5` unless a
   benchmark arm says otherwise.
 - Benchmark runs cost money: run on the dev split first and confirm with the user
   before running a full test set.

@@ -41,9 +41,11 @@ model call:
 | Pluggable provider | `Provider` interface so a local open-weight model with greedy decoding + batch-invariant inference can be compared for true bitwise determinism. |
 
 Default provider: Claude via the official `anthropic` Python SDK, model
-`claude-opus-5-5`, adaptive thinking, explicit `effort` (start at `low`, sweep in
-the benchmark), structured outputs. Cheaper models (`claude-sonnet-5-5`,
-`claude-haiku-5-5`) are benchmark arms, not defaults.
+`claude-haiku-5-5`, adaptive thinking, explicit `effort` (start at `low`, sweep in
+the benchmark), structured outputs. More capable models (`claude-sonnet-5-5`,
+`claude-opus-5-5`) are benchmark arms; the benchmark decides whether the default
+should move up. Haiku 5.5 has no server-side refusal fallback, so a safety decline
+fails that unit instead of being retried on another model.
 
 ## Pipeline
 
@@ -166,7 +168,8 @@ plans/
    with structured output, cache, prompt v1; CLI `native translate file.ftl -l …`.
    Terms are translated before messages and their target definitions are passed as
    context (and so are part of the message cache key). Refusal fallback
-   (`fallbacks: "default"`) is on; the served model is recorded in the cache.
+   (`fallbacks: "default"`) is sent only for models that support it (not the
+   Haiku 5.5 default); the served model is recorded in the cache.
 3. **M2 — Structural QA**: plan 003 structural rules + repair loop.
 4. **M3 — Benchmark v0**: Firefox subset + challenge set loaders, chrF/COMET/QA-pass
    metrics, stability metric (plan 002).

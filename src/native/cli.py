@@ -10,6 +10,7 @@ import typer
 
 from native.fluent import FluentParseError, extract_contract, parse_file, target_contract
 from native.locales import TARGET_LOCALES, get_locale
+from native.providers.claude import DEFAULT_MODEL
 
 app = typer.Typer(help="On-demand translation service prototype.", no_args_is_help=True)
 
@@ -83,7 +84,7 @@ def translate(
     out: Annotated[
         Path, typer.Option("--out", "-o", help="Output directory: <out>/<locale>/<file>.")
     ] = Path("out"),
-    model: Annotated[str, typer.Option(help="Claude model ID.")] = "claude-opus-5-5",
+    model: Annotated[str, typer.Option(help="Claude model ID.")] = DEFAULT_MODEL,
     effort: Annotated[str, typer.Option(help="low | medium | high | xhigh | max")] = "low",
     cache: Annotated[Path, typer.Option(help="SQLite response cache.")] = DEFAULT_CACHE,
     offline: Annotated[

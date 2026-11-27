@@ -71,7 +71,7 @@ Plans:
 
 ## Planned stack
 
-Python 3.12+ with `uv`, the `anthropic` SDK (default model `claude-opus-5-5`),
+Python 3.12+ with `uv`, the `anthropic` SDK (default model `claude-haiku-5-5`; override with `--model`),
 `fluent.syntax` / `fluent.runtime`, `babel` (CLDR), LanguageTool + Hunspell,
 `sacrebleu` / COMET for evaluation, SQLite for cache and translation memory.
 
