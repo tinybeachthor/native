@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Downloaded corpora and local caches
+data/
+.cache/
+*.sqlite
+*.sqlite3
+
+# Env
+.env
+.claude/settings.local.json
+.DS_Store

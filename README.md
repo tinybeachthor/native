@@ -1,0 +1,69 @@
+# native — on-demand translation service (prototype)
+
+An LLM-backed translation service for UI strings that treats the model as a
+*proposer* and verifies every result with deterministic rules.
+
+- **Source locale:** `en-US`
+- **Target locales (prototype):** `en-GB`, `es-ES`, `es-MX`, `sk-SK`
+- **Format:** [Fluent](https://projectfluent.org/) (`.ftl`) — variables, terms,
+  plurals, select expressions and attributes are first-class, so placeholders get
+  grammatically correct, context-scoped values instead of plain substitution.
+
+## Core ideas
+
+1. **Reproducible output.** Every translation is keyed by a fingerprint of its inputs
+   (source, context, locale, termbase snapshot, prompt version, model). Same inputs ⇒
+   same output from the cache. (Sampling temperature can't be set on current Claude
+   models, and never guaranteed bitwise determinism anyway — see
+   [plan 001](plans/001-prototype-architecture.md).)
+2. **Deterministic QA.** Placeholders, plural categories, terminology, typography,
+   locale-variant rules (es-ES vs es-MX, en-US → en-GB), grammar/spelling,
+   source similarity and cross-locale consistency are checked by code. Failures are
+   auto-fixed or sent back to the model with the exact issue list.
+3. **Terminology control.** A versioned termbase of do-not-translate items and
+   mandated translations, enforced in prompts and in validation, with suggestions
+   mined from translation history.
+
+## Status
+
+Planning. No code yet — see the plans:
+
+| # | Plan |
+|---|---|
+| 001 | [Prototype architecture](plans/001-prototype-architecture.md) |
+| 002 | [Benchmark and translation corpus](plans/002-benchmark-and-corpus.md) |
+| 003 | [Deterministic QA rules and repair loop](plans/003-deterministic-qa-rules.md) |
+| 004 | [Termbase, DNT list and learning](plans/004-termbase-and-learning.md) |
+
+## Benchmark at a glance
+
+- **Primary:** Mozilla Firefox localisation
+  ([`firefox-l10n-source`](https://github.com/mozilla-l10n/firefox-l10n-source) +
+  [`firefox-l10n`](https://github.com/mozilla-l10n/firefox-l10n)) — real Fluent files
+  with human references for exactly our four locales.
+- **General domain:** WMT24++ (`en→es_MX`, `en→sk_SK`) and FLORES+ devtest
+  (`spa_Latn`, `slk_Latn`).
+- **Challenge set:** hand-built FTL fixtures for plurals, term cases, DNT, variant
+  traps and seeded errors.
+
+## Planned stack
+
+Python 3.12+ with `uv`, the `anthropic` SDK (default model `claude-opus-5-5`),
+`fluent.syntax` / `fluent.runtime`, `babel` (CLDR), LanguageTool + Hunspell,
+`sacrebleu` / COMET for evaluation, SQLite for cache and translation memory.
+
+## Planned usage
+
+```bash
+uv sync
+```
+
+```bash
+uv run native translate path/to/file.ftl --locales en-GB,es-ES,es-MX,sk-SK
+```
+
+```bash
+uv run native bench run --suite firefox-dev --arm opus-low
+```
+
+Requires `ANTHROPIC_API_KEY` (or an `ant auth login` profile).
