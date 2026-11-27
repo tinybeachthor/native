@@ -18,15 +18,17 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import anthropic
+from fluent.syntax import ast
 
 from native.fluent import (
     FluentParseError,
+    SelectKind,
     Unit,
     UnitKind,
     extract_contract,
     parse_resource,
 )
-from native.prompts.translate_v1 import TranslationInput, build_prompt
+from native.prompts.translate import TranslationInput, build_prompt
 from native.providers import CachedProvider, CacheMissError, ProviderError
 
 # Errors that say nothing about one particular message: bad credentials, no credit,
@@ -122,11 +124,42 @@ def parse_translation(unit: Unit, locale: str, ftl: str) -> LocaleResult:
     return LocaleResult(locale, entry.source)
 
 
+def term_attribute_values(units: Sequence[Unit]) -> dict[str, dict[str, tuple[str, ...]]]:
+    """Allowed values for each term attribute: the source value plus every key that a
+    select on that attribute (``{ -term.attr -> [key] … }``) uses anywhere in ``units``.
+
+    Translations must keep these values verbatim, otherwise selects stop matching.
+    """
+    values: dict[str, dict[str, set[str]]] = {}
+    for unit in units:
+        if unit.kind is UnitKind.TERM:
+            for attribute in unit.entry.attributes:
+                text = _plain_text(attribute.value)
+                bucket = values.setdefault(unit.id, {}).setdefault(attribute.id.name, set())
+                if text:
+                    bucket.add(text)
+        for select in extract_contract(unit).selects:
+            if select.kind is SelectKind.TERM_ATTRIBUTE:
+                term_id, attr = select.selector.split(".", 1)
+                values.setdefault(term_id, {}).setdefault(attr, set()).update(select.keys)
+    return {
+        term_id: {attr: tuple(sorted(keys)) for attr, keys in attrs.items()}
+        for term_id, attrs in values.items()
+    }
+
+
+def _plain_text(pattern: ast.Pattern | None) -> str | None:
+    if pattern is None or not all(isinstance(e, ast.TextElement) for e in pattern.elements):
+        return None
+    return "".join(e.value for e in pattern.elements).strip() or None
+
+
 def _translate_unit(
     provider: CachedProvider,
     unit: Unit,
     locales: tuple[str, ...],
     term_defs: dict[str, dict[str, str]],
+    attr_values: dict[str, dict[str, tuple[str, ...]]],
 ) -> UnitResult:
     contract = extract_contract(unit)
     referenced = sorted({t.id for t in contract.terms})
@@ -134,7 +167,8 @@ def _translate_unit(
         code: [term_defs[code][tid] for tid in referenced if tid in term_defs.get(code, {})]
         for code in locales
     }
-    prompt = build_prompt(TranslationInput(unit, contract, locales, term_context))
+    allowed = attr_values.get(unit.id, {}) if unit.kind is UnitKind.TERM else {}
+    prompt = build_prompt(TranslationInput(unit, contract, locales, term_context, allowed))
 
     try:
         result = provider.complete(prompt)
@@ -167,6 +201,7 @@ def _run_batch(
     units: Sequence[Unit],
     locales: tuple[str, ...],
     term_defs: dict[str, dict[str, str]],
+    attr_values: dict[str, dict[str, tuple[str, ...]]],
     concurrency: int,
 ) -> list[UnitResult]:
     """Translate units; on the first fatal API error, start no new requests and abort."""
@@ -178,7 +213,7 @@ def _run_batch(
         if aborted.is_set():
             return None
         try:
-            return _translate_unit(provider, unit, locales, term_defs)
+            return _translate_unit(provider, unit, locales, term_defs, attr_values)
         except FATAL_API_ERRORS as err:
             with lock:
                 if not first_error:
@@ -211,14 +246,15 @@ def translate_units(
     terms = [u for u in units if u.kind is UnitKind.TERM]
     messages = [u for u in units if u.kind is UnitKind.MESSAGE]
 
-    term_results = _run_batch(provider, terms, locales, {}, concurrency)
+    attr_values = term_attribute_values(units)
+    term_results = _run_batch(provider, terms, locales, {}, attr_values, concurrency)
     term_defs: dict[str, dict[str, str]] = {code: {} for code in locales}
     for r in term_results:
         for code, loc in r.locales.items():
             if loc.ftl is not None:
                 term_defs[code][r.unit_id] = loc.ftl
 
-    message_results = _run_batch(provider, messages, locales, term_defs, concurrency)
+    message_results = _run_batch(provider, messages, locales, term_defs, attr_values, concurrency)
 
     by_id = {r.unit_id: r for r in (*term_results, *message_results)}
     return TranslationRun(locales, tuple(by_id[u.id] for u in units))

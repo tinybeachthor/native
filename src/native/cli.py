@@ -96,8 +96,8 @@ def translate(
     ] = False,
 ) -> None:
     """Translate an en-US FTL file into the target locales."""
-    from native.pipeline import RunAbortedError, translate_units
-    from native.prompts.translate_v1 import TranslationInput, build_prompt
+    from native.pipeline import RunAbortedError, term_attribute_values, translate_units
+    from native.prompts.translate import TranslationInput, build_prompt
     from native.providers import CachedProvider, ResponseCache
     from native.providers.claude import ClaudeProvider
 
@@ -107,7 +107,11 @@ def translate(
     if show_prompt:
         if not units:
             raise typer.Exit()
-        prompt = build_prompt(TranslationInput(units[0], extract_contract(units[0]), locales))
+        first = units[0]
+        allowed = term_attribute_values(units).get(first.id, {})
+        prompt = build_prompt(
+            TranslationInput(first, extract_contract(first), locales, {}, allowed)
+        )
         typer.echo(f"--- system ({prompt.version}) ---\n{prompt.system}")
         typer.echo(f"--- user ---\n{prompt.user}")
         typer.echo(f"--- schema ---\n{json.dumps(prompt.schema, indent=2)}")

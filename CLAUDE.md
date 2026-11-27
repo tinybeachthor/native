@@ -56,7 +56,8 @@ making design changes.
 - `src/native/providers/` — `Provider` protocol (`payload()` builds the exact request,
   `execute()` sends it), `ClaudeProvider`, and `CachedProvider` + `ResponseCache`
   (SQLite; key = sha256 of provider name + canonical payload JSON).
-- `src/native/prompts/translate_v1.py` — prompt template; pure function of its inputs.
+- `src/native/prompts/translate.py` — prompt template (`VERSION`, history in the module
+  docstring); pure function of its inputs.
   The system prompt must stay identical across messages (server-side prompt caching).
 - `src/native/pipeline.py` — terms first, then messages with target term definitions
   as context; parses model output and checks it is one entry with the right ID.

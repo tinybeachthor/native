@@ -1,13 +1,17 @@
 from native.fluent import extract_contract
 from native.locales import TARGET_LOCALES
-from native.prompts.translate_v1 import VERSION, TranslationInput, build_prompt
+from native.prompts.translate import VERSION, TranslationInput, build_prompt
 
 ALL = tuple(TARGET_LOCALES)
 
 
-def make(units, uid, locales=ALL, term_context=None):
+def make(units, uid, locales=ALL, term_context=None, attr_values=None):
     unit = units[uid]
-    return build_prompt(TranslationInput(unit, extract_contract(unit), locales, term_context or {}))
+    return build_prompt(
+        TranslationInput(
+            unit, extract_contract(unit), locales, term_context or {}, attr_values or {}
+        )
+    )
 
 
 def test_prompt_is_deterministic(browser_units):
@@ -15,7 +19,7 @@ def test_prompt_is_deterministic(browser_units):
 
 
 def test_prompt_version(browser_units):
-    assert make(browser_units, "newtab-welcome").version == VERSION
+    assert make(browser_units, "newtab-welcome").version == VERSION == "translate-v3"
 
 
 def test_system_prompt_has_guidance_for_every_target(browser_units):
@@ -60,3 +64,44 @@ def test_schema_requires_requested_locales(browser_units):
     translations = schema["properties"]["translations"]
     assert translations["required"] == ["es-MX", "sk-SK"]
     assert translations["additionalProperties"] is False
+
+
+def test_system_prompt_forbids_translating_term_attributes(browser_units):
+    system = make(browser_units, "newtab-welcome").system
+    assert "translate these values." in system
+    assert "define that locale's term value as a select on $case" in system
+
+
+def test_term_prompt_lists_allowed_attribute_values(browser_units):
+    user = make(
+        browser_units,
+        "-brand-short-name",
+        ("es-ES",),
+        attr_values={"gender": ("feminine", "masculine")},
+    ).user
+    assert "Term attributes (grammatical metadata, never translated):" in user
+    assert "  .gender: one of feminine, masculine" in user
+    assert "Case forms" not in user  # es-ES configures no term cases
+
+
+def test_slovak_term_prompt_asks_for_case_forms(browser_units):
+    user = make(browser_units, "-brand-short-name", ("es-MX", "sk-SK")).user
+    assert "Case forms (define the term value as a select on $case):" in user
+    assert "  sk-SK: keys nom, gen, dat, acc, loc, ins; default *[nom]" in user
+    assert "es-MX: keys" not in user
+
+
+def test_messages_get_no_term_rules(browser_units):
+    user = make(browser_units, "update-restart", attr_values={"gender": ("masculine",)}).user
+    assert "Term attributes" not in user
+    assert "Case forms" not in user
+
+
+def test_system_prompt_lists_plural_examples_per_locale(browser_units):
+    system = make(browser_units, "newtab-welcome").system
+    assert (
+        "- Plural categories: one = 1; few = 2, 3, 4; many = 0.5, 1.5, 2.5; "
+        "other = 0, 5, 6, 7, 8, 9, …\n" in system
+    )
+    assert "- Plural categories: one = 1; many = 1000000, 2000000; other = 0, 2," in system
+    assert "plural select you add yourself" in system

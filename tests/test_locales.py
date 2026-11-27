@@ -41,3 +41,27 @@ def test_mozilla_code_mapping():
 def test_unknown_locale():
     with pytest.raises(KeyError):
         get_locale("fr-FR")
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("en-GB", "one = 1; other = 0, 2, 3, 4, 5, 6, …, 0.5, 1.5, 2.5"),
+        ("es-MX", "one = 1; many = 1000000, 2000000; other = 0, 2, 3, 4, 5, 6, …, 0.5, 1.5, 2.5"),
+        ("sk-SK", "one = 1; few = 2, 3, 4; many = 0.5, 1.5, 2.5; other = 0, 5, 6, 7, 8, 9, …"),
+    ],
+)
+def test_plural_examples(code, expected):
+    assert plural_categories(code).describe() == expected
+
+
+def test_examples_cover_every_category():
+    for code in (SOURCE_LOCALE, *TARGET_LOCALES):
+        plurals = plural_categories(code)
+        assert tuple(cat for cat, _ in plurals.examples) == plurals.all
+        assert all(nums for _, nums in plurals.examples)
+
+
+def test_slovak_term_cases():
+    assert get_locale("sk-SK").term_cases == ("nom", "gen", "dat", "acc", "loc", "ins")
+    assert get_locale("es-ES").term_cases == ()

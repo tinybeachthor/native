@@ -1,6 +1,6 @@
 # 001 — Prototype architecture
 
-Status: in progress (M0 done, M1 implemented) · Date: 2026-11-27
+Status: in progress (M0, M1 done) · Date: 2026-11-27
 
 ## Goal
 
@@ -164,8 +164,9 @@ plans/
    contract extraction with unit tests on hand-written FTL fixtures.
    `native inspect` prints contracts. Rendering with sample args (`fluent.runtime`)
    moves to M2, where the QA rules first need it.
-2. **M1 — Translate one message** (implemented, live run pending): Claude provider
-   with structured output, cache, prompt v1; CLI `native translate file.ftl -l …`.
+2. **M1 — Translate one message** ✅: Claude provider with structured output, cache,
+   prompt v3; CLI `native translate file.ftl -l …`. Live run on the fixture: all
+   entries valid Fluent; findings feed the QA rules (plan 003) and termbase (plan 004).
    Terms are translated before messages and their target definitions are passed as
    context (and so are part of the message cache key). Refusal fallback
    (`fallbacks: "default"`) is sent only for models that support it (not the

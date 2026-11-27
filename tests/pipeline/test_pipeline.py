@@ -1,9 +1,9 @@
 import anthropic
 import pytest
 
-from native.fluent import parse_file
+from native.fluent import parse_file, parse_resource
 from native.locales import TARGET_LOCALES
-from native.pipeline import RunAbortedError, translate_units
+from native.pipeline import RunAbortedError, term_attribute_values, translate_units
 from native.providers import CachedProvider, ProviderError, ResponseCache
 
 from ..conftest import FIXTURES
@@ -172,3 +172,22 @@ def test_retryable_api_error_fails_only_that_unit():
     result, _ = run(overloaded)
     failed = [u.unit_id for u in result.units if not u.ok]
     assert failed == ["newtab-welcome"]
+
+
+def test_term_attribute_values_include_selector_keys():
+    assert term_attribute_values(UNITS) == {
+        "-brand-short-name": {"gender": ("feminine", "masculine")}
+    }
+
+
+def test_term_attribute_values_from_selectors_without_definition():
+    # A message may select on a term defined in another file.
+    units = parse_resource("msg = { -other.gender ->\n    [neuter] a\n   *[feminine] b\n }\n")
+    assert term_attribute_values(units) == {"-other": {"gender": ("feminine", "neuter")}}
+
+
+def test_term_prompt_receives_allowed_attribute_values():
+    _, fake = run()
+    term_call = fake.calls[0]
+    assert "`-brand-short-name`" in term_call["user"]
+    assert "  .gender: one of feminine, masculine" in term_call["user"]

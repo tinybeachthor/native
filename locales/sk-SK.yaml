@@ -1,9 +1,12 @@
 code: sk-SK
 name: Slovak (Slovakia)
 mozilla_code: sk
+# Grammatical cases a term definition must provide as `{ $case -> … }` variants, so
+# messages can reference e.g. { -brand-short-name(case: "gen") }. Default is the first.
+term_cases: [nom, gen, dat, acc, loc, ins]
 guidance:
   - Standard Slovak with correct diacritics.
-  - Address the user formally with lowercase vy-forms (e.g. "Chcete…") — verify against the Firefox sk corpus.
-  - Inflect nouns, adjectives and verbs to agree with numbers, using the plural categories required for each plural select.
+  - Address the user formally with lowercase vy-forms throughout, including greetings (e.g. "Dobrý deň", "Chcete…", "Kliknite"); never informal forms such as "ahoj" or ty-forms — verify against the Firefox sk corpus.
+  - Inflect nouns, adjectives, pronouns and verbs to agree in gender, number and case, including with plural counts.
   - 'When a term reference needs a grammatical case and the Slovak term definition provides one, pass it, e.g. { -brand-short-name(case: "gen") }.'
   - Slovak quotation marks „…“. Sentence case for UI labels and buttons.

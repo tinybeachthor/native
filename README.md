@@ -29,10 +29,11 @@ An LLM-backed translation service for UI strings that treats the model as a
 - **M0** done: Fluent parsing into translation units, and contract extraction
   (variables, terms, attributes, selects/plurals, markup) with CLDR plural
   requirements per target locale.
-- **M1** implemented: Claude translation with structured output, a content-addressed
-  SQLite response cache, and prompt `translate-v1`. Terms are translated first and
-  their target definitions (e.g. Slovak case forms) are given to the messages that
-  use them. Not yet run against the live API.
+- **M1** done: Claude translation (default `claude-haiku-5-5`) with structured output,
+  a content-addressed SQLite response cache, and prompt `translate-v3`. Terms are
+  translated first and their target definitions (e.g. Slovak case forms) are given
+  to the messages that use them. The 15-entry fixture translates into all four
+  locales for about half a US cent; re-runs are served from the cache.
 
 ```bash
 uv run native inspect tests/fixtures/ftl/browser.ftl -l sk-SK
