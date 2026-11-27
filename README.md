@@ -26,7 +26,15 @@ An LLM-backed translation service for UI strings that treats the model as a
 
 ## Status
 
-Planning. No code yet — see the plans:
+Milestone **M0** done: uv project, Fluent parsing into translation units, and
+contract extraction (variables, terms, attributes, selects/plurals, markup) with
+CLDR plural requirements per target locale. Try it:
+
+```bash
+uv run native inspect tests/fixtures/ftl/browser.ftl -l sk-SK
+```
+
+Plans:
 
 | # | Plan |
 |---|---|
@@ -52,11 +60,21 @@ Python 3.12+ with `uv`, the `anthropic` SDK (default model `claude-opus-5-5`),
 `fluent.syntax` / `fluent.runtime`, `babel` (CLDR), LanguageTool + Hunspell,
 `sacrebleu` / COMET for evaluation, SQLite for cache and translation memory.
 
-## Planned usage
+## Development
 
 ```bash
 uv sync
 ```
+
+```bash
+uv run pytest
+```
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+```
+
+## Planned usage
 
 ```bash
 uv run native translate path/to/file.ftl --locales en-GB,es-ES,es-MX,sk-SK

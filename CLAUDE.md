@@ -46,12 +46,23 @@ making design changes.
 - Downloaded corpora go in `data/` (git-ignored) and are pinned to a commit / dataset
   revision.
 
-## Commands (once the project is scaffolded)
+## Code map
+
+- `src/native/fluent/parse.py` — FTL → `Unit`s (message/term + comments); junk is an error.
+- `src/native/fluent/contract.py` — `Contract` (what a translation must preserve) and
+  `target_contract()` (adds the target locale's CLDR plural requirements).
+- `src/native/locales.py` — locale config from `locales/*.yaml`; plural categories
+  come from CLDR via Babel (required = reached by integers 0–1000, rest optional).
+- `src/native/cli.py` — `native` CLI (Typer).
+- `tests/fixtures/ftl/` — hand-written FTL fixtures; extend them for new cases.
+
+## Commands
 
 ```bash
 uv sync                      # install
 uv run pytest                # tests
 uv run ruff check . && uv run ruff format --check .
-uv run native translate FILE.ftl --locales en-GB,es-ES,es-MX,sk-SK
-uv run native bench run --suite firefox-dev --arm opus-low
+uv run native inspect FILE.ftl -l sk-SK     # print contracts as JSON
 ```
+
+Planned: `native translate`, `native bench run` (see plans 001/002).

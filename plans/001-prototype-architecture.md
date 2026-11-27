@@ -1,6 +1,6 @@
 # 001 — Prototype architecture
 
-Status: proposed · Date: 2026-11-27
+Status: in progress (M0 done) · Date: 2026-11-27
 
 ## Goal
 
@@ -158,8 +158,10 @@ plans/
 
 ## Milestones
 
-1. **M0 — Skeleton**: repo layout, uv project, CI-able `pytest`, Fluent parse +
+1. **M0 — Skeleton** ✅: repo layout, uv project, CI-able `pytest`, Fluent parse +
    contract extraction with unit tests on hand-written FTL fixtures.
+   `native inspect` prints contracts. Rendering with sample args (`fluent.runtime`)
+   moves to M2, where the QA rules first need it.
 2. **M1 — Translate one message**: Claude provider with structured output, cache,
    prompt v1; CLI `native translate file.ftl --locales en-GB,es-ES,es-MX,sk-SK`.
 3. **M2 — Structural QA**: plan 003 structural rules + repair loop.
