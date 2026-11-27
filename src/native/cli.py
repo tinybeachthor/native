@@ -9,9 +9,34 @@ from typing import Annotated
 import typer
 
 from native.fluent import FluentParseError, extract_contract, parse_file, target_contract
-from native.locales import TARGET_LOCALES
+from native.locales import TARGET_LOCALES, get_locale
 
 app = typer.Typer(help="On-demand translation service prototype.", no_args_is_help=True)
+
+DEFAULT_CACHE = Path(".cache/native.sqlite")
+
+
+def _parse_or_exit(path: Path):
+    try:
+        return parse_file(path)
+    except FluentParseError as err:
+        for issue in err.issues:
+            typer.echo(
+                f"{path}:{issue.entry_line}: {issue.code} {issue.message} "
+                f"(detected at {issue.line}:{issue.column})",
+                err=True,
+            )
+        raise typer.Exit(code=1) from err
+
+
+def _locales_or_exit(locales: list[str] | None) -> tuple[str, ...]:
+    codes = tuple(locales or TARGET_LOCALES)
+    for code in codes:
+        if code not in TARGET_LOCALES:
+            typer.echo(f"Unsupported target locale {code!r}; use {TARGET_LOCALES}", err=True)
+            raise typer.Exit(code=2)
+        get_locale(code)
+    return codes
 
 
 @app.callback()
@@ -28,18 +53,8 @@ def inspect(
     ] = None,
 ) -> None:
     """Print the translation contract of every message and term in an FTL file as JSON."""
-    try:
-        units = parse_file(path)
-    except FluentParseError as err:
-        for issue in err.issues:
-            typer.echo(
-                f"{path}:{issue.entry_line}: {issue.code} {issue.message} "
-                f"(detected at {issue.line}:{issue.column})",
-                err=True,
-            )
-        raise typer.Exit(code=1) from err
-
-    locales = locale or list(TARGET_LOCALES)
+    units = _parse_or_exit(path)
+    locales = _locales_or_exit(locale)
     out = []
     for unit in units:
         contract = extract_contract(unit)
@@ -57,3 +72,72 @@ def inspect(
             }
         )
     typer.echo(json.dumps(out, indent=2, ensure_ascii=False))
+
+
+@app.command()
+def translate(
+    path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    locale: Annotated[
+        list[str] | None, typer.Option("--locale", "-l", help="Target locale(s); default all.")
+    ] = None,
+    out: Annotated[
+        Path, typer.Option("--out", "-o", help="Output directory: <out>/<locale>/<file>.")
+    ] = Path("out"),
+    model: Annotated[str, typer.Option(help="Claude model ID.")] = "claude-opus-5-5",
+    effort: Annotated[str, typer.Option(help="low | medium | high | xhigh | max")] = "low",
+    cache: Annotated[Path, typer.Option(help="SQLite response cache.")] = DEFAULT_CACHE,
+    offline: Annotated[
+        bool, typer.Option(help="Only use cached responses; never call the API.")
+    ] = False,
+    concurrency: Annotated[int, typer.Option(min=1, max=16)] = 4,
+    show_prompt: Annotated[
+        bool, typer.Option(help="Print the prompt for the first entry and exit.")
+    ] = False,
+) -> None:
+    """Translate an en-US FTL file into the target locales."""
+    from native.pipeline import RunAbortedError, translate_units
+    from native.prompts.translate_v1 import TranslationInput, build_prompt
+    from native.providers import CachedProvider, ResponseCache
+    from native.providers.claude import ClaudeProvider
+
+    units = _parse_or_exit(path)
+    locales = _locales_or_exit(locale)
+
+    if show_prompt:
+        if not units:
+            raise typer.Exit()
+        prompt = build_prompt(TranslationInput(units[0], extract_contract(units[0]), locales))
+        typer.echo(f"--- system ({prompt.version}) ---\n{prompt.system}")
+        typer.echo(f"--- user ---\n{prompt.user}")
+        typer.echo(f"--- schema ---\n{json.dumps(prompt.schema, indent=2)}")
+        raise typer.Exit()
+
+    provider = CachedProvider(
+        ClaudeProvider(model=model, effort=effort), ResponseCache(cache), offline=offline
+    )
+    try:
+        run = translate_units(units, locales, provider, concurrency=concurrency)
+    except RunAbortedError as err:
+        typer.echo(f"Aborted, no files written: {err}", err=True)
+        raise typer.Exit(code=1) from err
+
+    for code in locales:
+        target = out / code / path.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(run.resource(code), encoding="utf-8")
+        typer.echo(f"wrote {target}")
+
+    failed = [u for u in run.units if not u.ok]
+    hits = sum(u.cached for u in run.units)
+    typer.echo(
+        f"{len(run.units)} entries, {len(run.units) - len(failed)} ok, {len(failed)} failed; "
+        f"cache hits {hits}/{len(run.units)}; new tokens {run.usage or 0}"
+    )
+    for unit in failed:
+        if unit.error:
+            typer.echo(f"  {unit.unit_id}: {unit.error}", err=True)
+        for res in unit.locales.values():
+            if res.error:
+                typer.echo(f"  {unit.unit_id} [{res.locale}]: {res.error}", err=True)
+    if failed:
+        raise typer.Exit(code=1)

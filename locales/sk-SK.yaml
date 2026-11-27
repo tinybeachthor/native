@@ -1,3 +1,9 @@
 code: sk-SK
 name: Slovak (Slovakia)
 mozilla_code: sk
+guidance:
+  - Standard Slovak with correct diacritics.
+  - Address the user formally with lowercase vy-forms (e.g. "Chcete…") — verify against the Firefox sk corpus.
+  - Inflect nouns, adjectives and verbs to agree with numbers, using the plural categories required for each plural select.
+  - 'When a term reference needs a grammatical case and the Slovak term definition provides one, pass it, e.g. { -brand-short-name(case: "gen") }.'
+  - Slovak quotation marks „…“. Sentence case for UI labels and buttons.

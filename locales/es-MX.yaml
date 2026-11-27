@@ -1,3 +1,9 @@
 code: es-MX
 name: Spanish (Mexico)
 mozilla_code: es-MX
+guidance:
+  - Spanish as used in Mexico.
+  - Address the user informally (tú); for plural address use ustedes. Never use vosotros forms or the clitic "os".
+  - Mexican vocabulary, e.g. computadora, celular. Avoid "coger".
+  - Use opening ¿ and ¡ for questions and exclamations.
+  - Sentence case for UI labels and buttons, not English Title Case.

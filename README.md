@@ -26,13 +26,28 @@ An LLM-backed translation service for UI strings that treats the model as a
 
 ## Status
 
-Milestone **M0** done: uv project, Fluent parsing into translation units, and
-contract extraction (variables, terms, attributes, selects/plurals, markup) with
-CLDR plural requirements per target locale. Try it:
+- **M0** done: Fluent parsing into translation units, and contract extraction
+  (variables, terms, attributes, selects/plurals, markup) with CLDR plural
+  requirements per target locale.
+- **M1** implemented: Claude translation with structured output, a content-addressed
+  SQLite response cache, and prompt `translate-v1`. Terms are translated first and
+  their target definitions (e.g. Slovak case forms) are given to the messages that
+  use them. Not yet run against the live API.
 
 ```bash
 uv run native inspect tests/fixtures/ftl/browser.ftl -l sk-SK
 ```
+
+```bash
+uv run native translate tests/fixtures/ftl/browser.ftl --show-prompt
+```
+
+```bash
+uv run native translate tests/fixtures/ftl/browser.ftl -o out
+```
+
+The last one calls the API (needs `ANTHROPIC_API_KEY`); re-running it is served from
+`.cache/native.sqlite` and costs nothing. `--offline` refuses to call the API at all.
 
 Plans:
 
@@ -77,11 +92,5 @@ uv run ruff check . && uv run ruff format --check .
 ## Planned usage
 
 ```bash
-uv run native translate path/to/file.ftl --locales en-GB,es-ES,es-MX,sk-SK
-```
-
-```bash
 uv run native bench run --suite firefox-dev --arm opus-low
 ```
-
-Requires `ANTHROPIC_API_KEY` (or an `ant auth login` profile).

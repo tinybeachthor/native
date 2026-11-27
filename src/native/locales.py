@@ -44,6 +44,8 @@ class LocaleConfig:
     mozilla_code: str
     """Code used by Mozilla repositories (``sk`` for Slovak)."""
     plurals: PluralCategories
+    guidance: tuple[str, ...] = ()
+    """Locale conventions rendered into the translation prompt."""
 
     @property
     def cldr_code(self) -> str:
@@ -86,6 +88,7 @@ def get_locale(code: str) -> LocaleConfig:
         name=data["name"],
         mozilla_code=data.get("mozilla_code", code),
         plurals=plural_categories(code),
+        guidance=tuple(data.get("guidance") or ()),
     )
 
 

@@ -1,3 +1,9 @@
 code: es-ES
 name: Spanish (Spain)
 mozilla_code: es-ES
+guidance:
+  - Spanish as used in Spain.
+  - Address the user informally (tú). Use vosotros for plural address only if the source addresses several people.
+  - Spain vocabulary, e.g. ordenador, móvil.
+  - Use opening ¿ and ¡ for questions and exclamations.
+  - Sentence case for UI labels and buttons, not English Title Case.

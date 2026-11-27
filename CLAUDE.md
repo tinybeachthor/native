@@ -53,8 +53,16 @@ making design changes.
   `target_contract()` (adds the target locale's CLDR plural requirements).
 - `src/native/locales.py` — locale config from `locales/*.yaml`; plural categories
   come from CLDR via Babel (required = reached by integers 0–1000, rest optional).
+- `src/native/providers/` — `Provider` protocol (`payload()` builds the exact request,
+  `execute()` sends it), `ClaudeProvider`, and `CachedProvider` + `ResponseCache`
+  (SQLite; key = sha256 of provider name + canonical payload JSON).
+- `src/native/prompts/translate_v1.py` — prompt template; pure function of its inputs.
+  The system prompt must stay identical across messages (server-side prompt caching).
+- `src/native/pipeline.py` — terms first, then messages with target term definitions
+  as context; parses model output and checks it is one entry with the right ID.
 - `src/native/cli.py` — `native` CLI (Typer).
 - `tests/fixtures/ftl/` — hand-written FTL fixtures; extend them for new cases.
+- `tests/fakes.py` — `FakeProvider`; tests never call the real API.
 
 ## Commands
 
@@ -63,6 +71,9 @@ uv sync                      # install
 uv run pytest                # tests
 uv run ruff check . && uv run ruff format --check .
 uv run native inspect FILE.ftl -l sk-SK     # print contracts as JSON
+uv run native translate FILE.ftl --show-prompt        # render prompt, no API call
+uv run native translate FILE.ftl -l sk-SK -o out      # calls the API (costs money)
+uv run native translate FILE.ftl --offline            # cache only
 ```
 
-Planned: `native translate`, `native bench run` (see plans 001/002).
+Planned: `native bench run` (plan 002).
