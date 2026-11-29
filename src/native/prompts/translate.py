@@ -71,7 +71,7 @@ entries.
 """
 
 
-def _system_text() -> str:
+def system_text() -> str:
     parts = [_SYSTEM_HEAD, "Locale conventions:"]
     for code in TARGET_LOCALES:
         locale = get_locale(code)
@@ -188,7 +188,7 @@ def output_schema(locales: Sequence[str]) -> dict:
 def build_prompt(inp: TranslationInput) -> Prompt:
     return Prompt(
         version=VERSION,
-        system=_system_text(),
+        system=system_text(),
         user=render_user(inp),
         schema=output_schema(inp.locales),
     )

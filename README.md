@@ -34,6 +34,11 @@ An LLM-backed translation service for UI strings that treats the model as a
   translated first and their target definitions (e.g. Slovak case forms) are given
   to the messages that use them. The 15-entry fixture translates into all four
   locales for about half a US cent; re-runs are served from the cache.
+- **M2** done: 20 structural QA rules (placeholders, terms and case arguments,
+  selects, CLDR plural categories, markup, access keys, term metadata, runtime
+  rendering) check every translation. Locales with errors are re-prompted with the
+  issue list (up to 2 cached rounds); what still fails is `needs_review`, left out of
+  the output and listed in `<out>/<file>.qa.json`.
 
 ```bash
 uv run native inspect tests/fixtures/ftl/browser.ftl -l sk-SK
@@ -49,6 +54,12 @@ uv run native translate tests/fixtures/ftl/browser.ftl -o out
 
 The last one calls the API (needs `ANTHROPIC_API_KEY`); re-running it is served from
 `.cache/native.sqlite` and costs nothing. `--offline` refuses to call the API at all.
+
+```bash
+uv run native check tests/fixtures/ftl/browser.ftl tests/fixtures/ftl/sk-browser.ftl -l sk-SK
+```
+
+`check` runs the QA rules on an existing translation, such as a human reference.
 
 Plans:
 

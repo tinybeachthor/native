@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.14.0",
     "babel>=2.16",
+    "fluent-runtime>=0.4.0",
     "fluent-syntax>=0.19",
     "pyyaml>=6.0",
     "typer>=0.12",

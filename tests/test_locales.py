@@ -65,3 +65,11 @@ def test_examples_cover_every_category():
 def test_slovak_term_cases():
     assert get_locale("sk-SK").term_cases == ("nom", "gen", "dat", "acc", "loc", "ins")
     assert get_locale("es-ES").term_cases == ()
+
+
+@pytest.mark.parametrize(
+    ("code", "decimal"),
+    [("en-GB", ("other",)), ("es-ES", ("other",)), ("sk-SK", ("many",))],
+)
+def test_decimal_categories(code, decimal):
+    assert plural_categories(code).decimal == decimal

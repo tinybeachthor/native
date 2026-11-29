@@ -1,6 +1,6 @@
 # 001 — Prototype architecture
 
-Status: in progress (M0, M1 done) · Date: 2026-11-27
+Status: in progress (M0–M2 done) · Date: 2026-11-27
 
 ## Goal
 
@@ -171,7 +171,13 @@ plans/
    context (and so are part of the message cache key). Refusal fallback
    (`fallbacks: "default"`) is sent only for models that support it (not the
    Haiku 5.5 default); the served model is recorded in the cache.
-3. **M2 — Structural QA**: plan 003 structural rules + repair loop.
+3. **M2 — Structural QA** ✅: plan 003 structural rules (20 rules, `qa-v1`), rendering
+   with sample arguments per plural category (`fluent.runtime`), repair loop
+   (`repair-v1`, up to 2 rounds), per-run QA report, and `native check` for existing
+   translations. The cached v3 fixture output passes every rule (one warning: the
+   uninflected Slovak brand); the v1 responses fail on translated `.gender` values and
+   missing Slovak case forms, as intended. Calibration against Firefox references
+   waits for the corpus loader in M3.
 4. **M3 — Benchmark v0**: Firefox subset + challenge set loaders, chrF/COMET/QA-pass
    metrics, stability metric (plan 002).
 5. **M4 — Locale + linguistic QA**: locale conventions, LanguageTool/Hunspell,

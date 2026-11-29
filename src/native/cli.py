@@ -10,6 +10,7 @@ import typer
 
 from native.fluent import FluentParseError, extract_contract, parse_file, target_contract
 from native.locales import TARGET_LOCALES, get_locale
+from native.pipeline import DEFAULT_REPAIR_ROUNDS
 from native.providers.claude import DEFAULT_MODEL
 
 app = typer.Typer(help="On-demand translation service prototype.", no_args_is_help=True)
@@ -91,11 +92,18 @@ def translate(
         bool, typer.Option(help="Only use cached responses; never call the API.")
     ] = False,
     concurrency: Annotated[int, typer.Option(min=1, max=16)] = 4,
+    repair_rounds: Annotated[
+        int, typer.Option(min=0, max=5, help="Re-prompts per entry while QA finds errors.")
+    ] = DEFAULT_REPAIR_ROUNDS,
     show_prompt: Annotated[
         bool, typer.Option(help="Print the prompt for the first entry and exit.")
     ] = False,
 ) -> None:
-    """Translate an en-US FTL file into the target locales."""
+    """Translate an en-US FTL file into the target locales, with QA and repair.
+
+    Writes <out>/<locale>/<file> with every accepted entry and <out>/<stem>.qa.json
+    with every candidate, issue and status.
+    """
     from native.pipeline import RunAbortedError, term_attribute_values, translate_units
     from native.prompts.translate import TranslationInput, build_prompt
     from native.providers import CachedProvider, ResponseCache
@@ -121,7 +129,9 @@ def translate(
         ClaudeProvider(model=model, effort=effort), ResponseCache(cache), offline=offline
     )
     try:
-        run = translate_units(units, locales, provider, concurrency=concurrency)
+        run = translate_units(
+            units, locales, provider, concurrency=concurrency, repair_rounds=repair_rounds
+        )
     except RunAbortedError as err:
         typer.echo(f"Aborted, no files written: {err}", err=True)
         raise typer.Exit(code=1) from err
@@ -131,18 +141,78 @@ def translate(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(run.resource(code), encoding="utf-8")
         typer.echo(f"wrote {target}")
+    report = out / f"{path.stem}.qa.json"
+    report.write_text(json.dumps(run.report(), indent=2, ensure_ascii=False) + "\n")
+    typer.echo(f"wrote {report}")
 
+    for code in locales:
+        counts = run.status_counts(code)
+        typer.echo(
+            f"{code}: {counts['ok']} ok, {counts['warnings']} with warnings, "
+            f"{counts['needs_review']} need review"
+        )
     failed = [u for u in run.units if not u.ok]
     hits = sum(u.cached for u in run.units)
+    requests = sum(u.requests for u in run.units)
     typer.echo(
         f"{len(run.units)} entries, {len(run.units) - len(failed)} ok, {len(failed)} failed; "
-        f"cache hits {hits}/{len(run.units)}; new tokens {run.usage or 0}"
+        f"requests {requests}, cache hits {hits}/{len(run.units)} entries; "
+        f"new tokens {run.usage or 0}"
     )
-    for unit in failed:
+    for unit in run.units:
         if unit.error:
             typer.echo(f"  {unit.unit_id}: {unit.error}", err=True)
+        if unit.repair_error:
+            typer.echo(f"  {unit.unit_id}: {unit.repair_error}", err=True)
         for res in unit.locales.values():
-            if res.error:
-                typer.echo(f"  {unit.unit_id} [{res.locale}]: {res.error}", err=True)
+            for issue in res.issues:
+                typer.echo(f"  {unit.unit_id} [{res.locale}] {issue.severity}: {issue}", err=True)
     if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def check(
+    source: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    target: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    locale: Annotated[str, typer.Option("--locale", "-l", help="Locale of TARGET.")],
+    as_json: Annotated[bool, typer.Option("--json", help="Print issues as JSON.")] = False,
+) -> None:
+    """Run the QA rules on an existing translation (e.g. a human reference) of SOURCE.
+
+    Entries missing from TARGET are counted, not reported: Fluent falls back for them.
+    Exits 1 if any error-severity issue is found.
+    """
+    from native.fluent import UnitKind
+    from native.pipeline import term_attribute_values
+    from native.qa import Severity, validate_unit
+
+    source_units = _parse_or_exit(source)
+    (code,) = _locales_or_exit([locale])
+    translated = {u.id: u for u in _parse_or_exit(target)}
+    term_defs = {uid: u for uid, u in translated.items() if u.kind is UnitKind.TERM}
+    allowed = term_attribute_values(source_units)
+
+    issues = []
+    missing = 0
+    for unit in source_units:
+        if unit.id not in translated:
+            missing += 1
+            continue
+        result = validate_unit(unit, code, translated[unit.id], term_defs, allowed.get(unit.id))
+        issues.extend(result.issues)
+
+    if as_json:
+        typer.echo(json.dumps([i.to_dict() for i in issues], indent=2, ensure_ascii=False))
+    else:
+        for issue in issues:
+            typer.echo(f"{target}: {issue.unit_id}: {issue.severity}: {issue}")
+    errors = sum(i.severity is Severity.ERROR for i in issues)
+    checked = len(source_units) - missing
+    typer.echo(
+        f"{checked} entries checked, {missing} missing; "
+        f"{errors} errors, {len(issues) - errors} warnings",
+        err=True,
+    )
+    if errors:
         raise typer.Exit(code=1)

@@ -59,11 +59,23 @@ making design changes.
 - `src/native/prompts/translate.py` — prompt template (`VERSION`, history in the module
   docstring); pure function of its inputs.
   The system prompt must stay identical across messages (server-side prompt caching).
-- `src/native/pipeline.py` — terms first, then messages with target term definitions
-  as context; parses model output and checks it is one entry with the right ID.
+- `src/native/fluent/render.py` — `fluent.runtime` rendering with sample arguments
+  (variable types from `$x (Type)` comments and usage; numbers per plural category;
+  floats, not `Decimal`, which picks the wrong category); stubs unknown references.
+- `src/native/qa/` — `model.py` (`Issue`, `Severity`, `Rule`, registry, `QA_VERSION`),
+  `structural.py` (family A rules; each yields repair-ready detail strings),
+  `validate.py` (`validate_text` parses model output, `validate_unit` runs the rules).
+  Fixture tests in `tests/qa/`; `tests/fixtures/ftl/sk-browser.ftl` must stay clean.
+- `src/native/prompts/repair.py` — repair prompt (`repair-v1`): original prompt for the
+  failing locales + previous output + error list; same system prompt.
+- `src/native/pipeline.py` — terms first, then messages with accepted target term
+  definitions as context; validate → repair (max 2 rounds, stop on no progress) →
+  keep the best candidate; `needs_review` entries are not written. `report()` is the
+  JSON QA report.
 - `src/native/cli.py` — `native` CLI (Typer).
 - `tests/fixtures/ftl/` — hand-written FTL fixtures; extend them for new cases.
-- `tests/fakes.py` — `FakeProvider`; tests never call the real API.
+- `tests/fakes.py` — `FakeProvider`; tests never call the real API. Echoing the
+  source is QA-clean only for en-GB/es-ES/es-MX (sk needs `few` and `$case`).
 
 ## Commands
 
@@ -75,6 +87,7 @@ uv run native inspect FILE.ftl -l sk-SK     # print contracts as JSON
 uv run native translate FILE.ftl --show-prompt        # render prompt, no API call
 uv run native translate FILE.ftl -l sk-SK -o out      # calls the API (costs money)
 uv run native translate FILE.ftl --offline            # cache only
+uv run native check SOURCE.ftl TARGET.ftl -l sk-SK    # QA rules on an existing file
 ```
 
 Planned: `native bench run` (plan 002).

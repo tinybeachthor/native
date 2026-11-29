@@ -92,3 +92,56 @@ def test_translate_abort_leaves_output_untouched(tmp_path, monkeypatch):
     assert result.stderr.count("Your credit balance is too low.") == 1
     assert result.stderr.startswith("Aborted, no files written: BadRequestError (400)")
     assert existing.read_text() == "newtab-welcome = Vitajte\n"
+
+
+def test_check_clean_reference():
+    result = runner.invoke(
+        app,
+        ["check", str(FIXTURES / "browser.ftl"), str(FIXTURES / "sk-browser.ftl"), "-l", "sk-SK"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "15 entries checked, 0 missing; 0 errors, 0 warnings" in result.stderr
+
+
+def test_check_reports_errors(tmp_path):
+    target = tmp_path / "sk.ftl"
+    target.write_text("newtab-welcome = Vitajte\naccount-greeting = Ahoj, { $name }!\n")
+    result = runner.invoke(
+        app, ["check", str(FIXTURES / "browser.ftl"), str(target), "-l", "sk-SK", "--json"]
+    )
+    assert result.exit_code == 1
+    issues = json.loads(result.stdout)
+    assert {i["rule_id"] for i in issues} == {"ftl.variables"}
+    assert "2 entries checked, 13 missing; 2 errors, 0 warnings" in result.stderr
+
+
+def test_translate_writes_qa_report(tmp_path, monkeypatch):
+    from native.providers import ProviderResult
+    from native.providers.claude import ClaudeProvider
+
+    from .fakes import echo_source, locales_of, source_of
+
+    def echo(self, payload):
+        fake = {
+            "user": payload["messages"][0]["content"],
+            "schema": payload["output_config"]["format"]["schema"],
+        }
+        assert locales_of(fake) and source_of(fake)
+        return ProviderResult(
+            text=json.dumps({"translations": echo_source(fake)}),
+            model="fake",
+            stop_reason="end_turn",
+            usage={"input_tokens": 1, "output_tokens": 1},
+        )
+
+    monkeypatch.setattr(ClaudeProvider, "execute", echo)
+    out = tmp_path / "out"
+    args = ["translate", str(FIXTURES / "browser.ftl"), "-l", "es-MX", "-l", "sk-SK"]
+    result = runner.invoke(app, [*args, "--cache", str(tmp_path / "c.sqlite"), "--out", str(out)])
+    assert result.exit_code == 1  # echoed English fails the Slovak plural rules
+    assert "es-MX: 15 ok, 0 with warnings, 0 need review" in result.stdout
+    assert "[sk-SK] error: [ftl.plural.coverage]" in result.stderr
+    report = json.loads((out / "browser.qa.json").read_text())
+    assert report["summary"]["es-MX"]["ok"] == 15
+    assert "downloads-remaining =" not in (out / "sk-SK" / "browser.ftl").read_text()
+    assert "downloads-remaining =" in (out / "es-MX" / "browser.ftl").read_text()
