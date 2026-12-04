@@ -19,7 +19,7 @@ def test_repair_prompt():
     issues = {"sk-SK": validate_text(UNITS["downloads-remaining"], "sk-SK", previous).errors}
     prompt = build_repair_prompt(inp, {"sk-SK": previous, "es-ES": "ignored"}, issues)
 
-    assert prompt.version == "translate-v3+repair-v1"
+    assert prompt.version == "translate-v4+repair-v1"
     assert prompt.system == build_prompt(inp).system
     assert prompt.schema["properties"]["translations"]["required"] == ["sk-SK"]
     assert "into: sk-SK." in prompt.user

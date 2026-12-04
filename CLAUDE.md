@@ -72,6 +72,13 @@ making design changes.
   definitions as context; validate → repair (max 2 rounds, stop on no progress) →
   keep the best candidate; `needs_review` entries are not written. `report()` is the
   JSON QA report.
+- `src/native/terms.py` — allowed term attribute values across a set of units.
+- `src/native/bench/` — `fetch.py` (pinned checkouts → `data/firefox`), `corpus.py`
+  (source/human pairs by file + ID), `calibrate.py` (firing rate per applicable
+  reference), `seeded.py` (damaged references → rule recall), `split.py` (frozen ID
+  lists in `bench/datasets/`), `score.py` (chrF++ on rendered text), `run.py`,
+  `report.py` (Markdown in `bench/reports/`, committed), `cli.py`. After changing a
+  rule, bump `QA_VERSION` and run `native bench calibrate`; check both tables.
 - `src/native/cli.py` — `native` CLI (Typer).
 - `tests/fixtures/ftl/` — hand-written FTL fixtures; extend them for new cases.
 - `tests/fakes.py` — `FakeProvider`; tests never call the real API. Echoing the
@@ -88,6 +95,9 @@ uv run native translate FILE.ftl --show-prompt        # render prompt, no API ca
 uv run native translate FILE.ftl -l sk-SK -o out      # calls the API (costs money)
 uv run native translate FILE.ftl --offline            # cache only
 uv run native check SOURCE.ftl TARGET.ftl -l sk-SK    # QA rules on an existing file
+uv run native bench fetch                             # corpus, ~35 MB, once
+uv run native bench calibrate                         # rules vs. human references, free
+uv run native bench run --suite firefox-dev --arm haiku-low --estimate   # no API call
+uv run native bench run --suite firefox-dev --arm haiku-low              # asks, costs money
 ```
 
-Planned: `native bench run` (plan 002).

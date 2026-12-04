@@ -7,6 +7,7 @@ cache (see :mod:`native.providers.cache`).
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import anthropic
@@ -50,13 +51,15 @@ class ClaudeProvider:
         self.refusal_fallback = supported if refusal_fallback is None else refusal_fallback
         """None (default) means: on whenever the model supports it."""
         self._client = client
+        self._client_lock = threading.Lock()
 
     @property
     def client(self) -> anthropic.Anthropic:
-        if self._client is None:
-            # Resolves ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN / `ant auth login` profile.
-            self._client = anthropic.Anthropic()
-        return self._client
+        with self._client_lock:  # one client: several would race to refresh one login token
+            if self._client is None:
+                # Resolves ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN / `ant auth login` profile.
+                self._client = anthropic.Anthropic()
+            return self._client
 
     def payload(self, prompt: Prompt) -> dict[str, Any]:
         payload: dict[str, Any] = {

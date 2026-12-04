@@ -1,6 +1,6 @@
 from native.fluent import extract_contract
 from native.locales import TARGET_LOCALES
-from native.prompts.translate import VERSION, TranslationInput, build_prompt
+from native.prompts.translate import VERSION, TranslationInput, build_prompt, system_text
 
 ALL = tuple(TARGET_LOCALES)
 
@@ -19,7 +19,7 @@ def test_prompt_is_deterministic(browser_units):
 
 
 def test_prompt_version(browser_units):
-    assert make(browser_units, "newtab-welcome").version == VERSION == "translate-v3"
+    assert make(browser_units, "newtab-welcome").version == VERSION == "translate-v4"
 
 
 def test_system_prompt_has_guidance_for_every_target(browser_units):
@@ -105,3 +105,15 @@ def test_system_prompt_lists_plural_examples_per_locale(browser_units):
     )
     assert "- Plural categories: one = 1; many = 1000000, 2000000; other = 0, 2," in system
     assert "plural select you add yourself" in system
+
+
+def test_spanish_address_form_differs_by_locale():
+    text = system_text()
+    spain = text[text.index("es-ES (") : text.index("es-MX (")]
+    mexico = text[text.index("es-MX (") : text.index("sk-SK (")]
+    assert "formally with usted" in spain
+    assert "informally (tú)" in mexico
+
+
+def test_guidance_has_no_open_questions():
+    assert "verify" not in system_text()

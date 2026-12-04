@@ -1,6 +1,6 @@
 # 003 — Deterministic QA rules and repair loop
 
-Status: in progress (steps 1 and 6 done in M2) · Date: 2026-11-27
+Status: in progress (steps 1 and 6 done in M2; A calibrated in M3) · Date: 2026-11-27
 
 ## Principle
 
@@ -100,7 +100,7 @@ Data-driven from `locales/<locale>.yaml` so linguists can extend them without co
     ⇒ `warning` (likely the model paraphrased).
 - **es-ES**
   - Lexical preferences (`ordenador`, `móvil`, …) — warning.
-  - Address form consistency (configured `tú`), no mixing with `usted`.
+  - Address form consistency (configured `usted`), no mixing with `tú`.
 - **es-MX**
   - Forbidden forms: `vosotros/vosotras`, `os` clitic, 2nd-person-plural verb endings
     (`-áis`, `-éis`, `-ís` on known verb list) — error.
@@ -184,6 +184,27 @@ As implemented in M2 (`repair-v1`, `src/native/prompts/repair.py`):
 
 `native check SOURCE TARGET -l LOCALE` runs the rules on any translation file, which
 is how the Firefox references will be checked in M3.
+
+### Result (`qa-v2`, `bench/reports/calibration-qa-v2.md`)
+
+`qa-v1` rejected 1.0–1.9% of the references per locale; `qa-v2` rejects at most 0.022%.
+Rates are per entry a rule *applies* to (`Rule.applies`). The rules were adjusted on
+the same references, so this is a fit, not a held-out result.
+
+- Fixed: `PLATFORM()` is known; rendering errors the source shares are not reported;
+  only HTML elements, custom elements and `data-l10n-name` tags count as markup; terms
+  may add attributes; a single-variant source select may be dropped; `[1]` covers
+  `one`; no plural agreement is required when the number isn't shown; `ftl.terms`
+  ignores references that only serve as a selector; self-references no longer crash.
+- `ftl.accesskey` is a **warning**: it fires on 11% of es-MX references. Those are
+  English keys left in place (120 of 124 in `qa-v1`), so the references are wrong, not
+  the rule, but the 2% limit has no exception. Warnings don't trigger repair.
+- `ftl.term.cases` only checks `$case` selects that exist; a Slovak term without one is
+  the warning `ftl.term.no-cases`. `ftl.term.arguments.unused` (warning) split off.
+- Known blind spot: if the source select has only `*[other]` and shows the number, a
+  missing `one` is not reported (en-GB references leave it out in 9% of plurals): 61
+  of the 800 seeded plural errors. The other 18 that get through drop a Slovak `few`
+  from a select that shows no number, and in all 18 `few` and `other` read the same.
 
 ## Steps
 

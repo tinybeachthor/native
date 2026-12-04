@@ -5,8 +5,9 @@ import pytest
 
 from native.fluent import parse_file, parse_resource
 from native.locales import TARGET_LOCALES
-from native.pipeline import RunAbortedError, Status, term_attribute_values, translate_units
+from native.pipeline import RunAbortedError, Status, translate_units
 from native.providers import CachedProvider, ProviderError, ResponseCache
+from native.terms import term_attribute_values
 
 from ..conftest import FIXTURES
 from ..fakes import FakeProvider, api_error, echo_source, locales_of, source_of
@@ -76,14 +77,31 @@ def test_terms_are_translated_first_and_given_as_context():
 
 
 def test_rejected_term_is_not_context():
-    # The echoed English term has no $case forms, which Slovak requires.
-    result, fake = run(locales=("sk-SK",))
+    def missing_cases(payload):
+        out = echo_source(payload)
+        if "entry `-brand-short-name`" in payload["user"]:
+            out["sk-SK"] = (
+                "-brand-short-name =\n    { $case ->\n       *[nom] Firefox\n"
+                "        [gen] Firefoxu\n    }\n    .gender = masculine\n"
+            )
+        return out
+
+    result, fake = run(missing_cases, locales=("sk-SK",))
     term = unit(result, "-brand-short-name").locales["sk-SK"]
     assert term.status is Status.NEEDS_REVIEW
     assert [i.rule_id for i in term.errors] == ["ftl.term.cases"]
     assert "-brand-short-name =" not in result.resource("sk-SK")
     (update,) = calls_for(fake, "update-restart")
     assert "Term definitions" not in update["user"]
+
+
+def test_term_without_cases_is_accepted_with_a_warning():
+    result, fake = run(locales=("sk-SK",))
+    term = unit(result, "-brand-short-name").locales["sk-SK"]
+    assert term.status is Status.WARNINGS
+    assert [i.rule_id for i in term.warnings] == ["ftl.term.no-cases"]
+    (update,) = calls_for(fake, "update-restart")
+    assert "Term definitions in sk-SK" in update["user"]
 
 
 def test_second_run_is_fully_cached_and_identical():
@@ -94,6 +112,7 @@ def test_second_run_is_fully_cached_and_identical():
     assert all(u.cached for u in second.units)
     assert [u.locales for u in second.units] == [u.locales for u in first.units]
     assert second.usage == {}
+    assert second.total_usage == first.total_usage == first.usage
 
 
 def test_concurrent_run_matches_sequential():
@@ -263,7 +282,7 @@ def test_fatal_error_during_repair_aborts():
             raise api_error(anthropic.BadRequestError, 400, CREDIT)
         return echo_source(payload)
 
-    with pytest.raises(RunAbortedError, match="on -brand-short-name"):
+    with pytest.raises(RunAbortedError, match="on downloads-remaining"):
         run(no_credit_on_repair, locales=("sk-SK",))
 
 
@@ -277,7 +296,7 @@ def test_usage_sums_uncached_calls():
 def test_report_is_json_serialisable():
     result, _ = run(slovak, locales=TARGET_LOCALES)
     report = json.loads(json.dumps(result.report()))
-    assert report["qa_version"] == "qa-v1"
+    assert report["qa_version"] == "qa-v2"
     assert report["summary"]["es-ES"] == {"ok": len(UNITS), "warnings": 0, "needs_review": 0}
     sk = report["summary"]["sk-SK"]
     assert sum(sk.values()) == len(UNITS) and sk["needs_review"] > 0
@@ -354,3 +373,15 @@ def test_term_prompt_receives_allowed_attribute_values():
     term_call = fake.calls[0]
     assert "`-brand-short-name`" in term_call["user"]
     assert "  .gender: one of feminine, masculine" in term_call["user"]
+
+
+@pytest.mark.parametrize("concurrency", [1, 4])
+def test_login_failure_aborts_run(concurrency):
+    def logged_out(payload):
+        raise anthropic.WorkloadIdentityError(
+            "user_oauth refresh failed", status_code=400, body={"error": "invalid_grant"}
+        )
+
+    provider = CachedProvider(FakeProvider(logged_out), ResponseCache())
+    with pytest.raises(RunAbortedError, match=r"WorkloadIdentityError \(400\) on -brand"):
+        translate_units(UNITS, ECHO_LOCALES, provider, concurrency=concurrency)

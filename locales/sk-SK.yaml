@@ -6,7 +6,7 @@ mozilla_code: sk
 term_cases: [nom, gen, dat, acc, loc, ins]
 guidance:
   - Standard Slovak with correct diacritics.
-  - Address the user formally with lowercase vy-forms throughout, including greetings (e.g. "Dobrý deň", "Chcete…", "Kliknite"); never informal forms such as "ahoj" or ty-forms — verify against the Firefox sk corpus.
+  - Address the user formally with lowercase vy-forms throughout, including greetings (e.g. "Dobrý deň", "Chcete…", "Kliknite"); never informal forms such as "ahoj" or ty-forms.
   - Inflect nouns, adjectives, pronouns and verbs to agree in gender, number and case, including with plural counts.
   - 'When a term reference needs a grammatical case and the Slovak term definition provides one, pass it, e.g. { -brand-short-name(case: "gen") }.'
   - Slovak quotation marks „…“. Sentence case for UI labels and buttons.

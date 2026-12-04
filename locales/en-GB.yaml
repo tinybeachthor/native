@@ -1,8 +1,7 @@
 code: en-GB
 name: English (United Kingdom)
 mozilla_code: en-GB
-# Prompt guidance. Open questions from plan 001 (spelling convention) are marked
-# "verify" and should be settled against the Firefox en-GB corpus.
+# Prompt guidance. The -ise spelling is confirmed by the Firefox en-GB corpus (plan 002).
 guidance:
   - This is a localisation of en-US, not a translation. Change only what British usage requires (spelling, vocabulary, punctuation, date conventions); otherwise keep the en-US wording exactly.
-  - British spelling, e.g. colour, centre, licence (noun), cancelled, catalogue. Use -ise endings (customise, organise) — verify against the Firefox en-GB corpus.
+  - British spelling, e.g. colour, centre, licence (noun), cancelled, catalogue. Use -ise endings (customise, organise).

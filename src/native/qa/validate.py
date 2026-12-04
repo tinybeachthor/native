@@ -17,6 +17,8 @@ class Validation:
     target: Unit | None
     """The parsed translation, or None if it isn't one valid entry with the right ID."""
     issues: tuple[Issue, ...]
+    applicable: tuple[str, ...] = ()
+    """IDs of the rules that had something to check."""
 
     @property
     def ftl(self) -> str | None:
@@ -54,7 +56,10 @@ def validate_unit(
         if rule.check is not None
         for detail in rule.check(inp)
     ]
-    return Validation(locale, source.id, target, tuple(issues))
+    applicable = tuple(
+        r.id for r in RULES if r.check is not None and (r.applies is None or r.applies(inp))
+    )
+    return Validation(locale, source.id, target, tuple(issues), applicable)
 
 
 def validate_text(

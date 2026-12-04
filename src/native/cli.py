@@ -8,12 +8,15 @@ from typing import Annotated
 
 import typer
 
+from native.bench.cli import app as bench_app
 from native.fluent import FluentParseError, extract_contract, parse_file, target_contract
 from native.locales import TARGET_LOCALES, get_locale
 from native.pipeline import DEFAULT_REPAIR_ROUNDS
 from native.providers.claude import DEFAULT_MODEL
+from native.terms import term_attribute_values
 
 app = typer.Typer(help="On-demand translation service prototype.", no_args_is_help=True)
+app.add_typer(bench_app, name="bench")
 
 DEFAULT_CACHE = Path(".cache/native.sqlite")
 
@@ -104,7 +107,7 @@ def translate(
     Writes <out>/<locale>/<file> with every accepted entry and <out>/<stem>.qa.json
     with every candidate, issue and status.
     """
-    from native.pipeline import RunAbortedError, term_attribute_values, translate_units
+    from native.pipeline import RunAbortedError, translate_units
     from native.prompts.translate import TranslationInput, build_prompt
     from native.providers import CachedProvider, ResponseCache
     from native.providers.claude import ClaudeProvider
@@ -184,7 +187,6 @@ def check(
     Exits 1 if any error-severity issue is found.
     """
     from native.fluent import UnitKind
-    from native.pipeline import term_attribute_values
     from native.qa import Severity, validate_unit
 
     source_units = _parse_or_exit(source)

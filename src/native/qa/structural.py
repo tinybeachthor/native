@@ -6,14 +6,14 @@ detail string per issue, phrased so it can be pasted into a repair prompt as is.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 from fluent.syntax import ast
 
-from native.fluent import SelectInfo, SelectKind, UnitKind, extract_contract, plain_text
+from native.fluent import SelectInfo, SelectKind, Unit, UnitKind, extract_contract, plain_text
 from native.fluent.contract import markup_tags
 from native.fluent.render import render_unit, variable_types
-from native.locales import get_locale
+from native.locales import SOURCE_LOCALE, get_locale
 from native.qa.model import CheckInput, Rule, Severity, register, rule
 
 ERROR = Severity.ERROR
@@ -41,6 +41,45 @@ def _patterns(entry: ast.Message | ast.Term) -> Iterator[tuple[str, ast.Pattern 
         yield f".{attribute.id.name}", attribute.value
 
 
+def _either(attribute: str):
+    """Applies when the source or the translation has any of a contract's items."""
+
+    def applies(inp: CheckInput) -> bool:
+        return bool(getattr(inp.source_contract, attribute)) or bool(
+            getattr(inp.target_contract, attribute)
+        )
+
+    return applies
+
+
+def _is_term(inp: CheckInput) -> bool:
+    return inp.target.kind is UnitKind.TERM
+
+
+def _is_case_term(inp: CheckInput) -> bool:
+    return _is_term(inp) and bool(get_locale(inp.locale).term_cases)
+
+
+def _has_plurals(inp: CheckInput) -> bool:
+    return bool(_plural_targets(inp))
+
+
+def _has_decimal_plurals(inp: CheckInput) -> bool:
+    return any(t.decimals or (s and s.decimals) for t, s in _plural_targets(inp))
+
+
+def _has_accesskey(inp: CheckInput) -> bool:
+    return "accesskey" in inp.target_contract.attributes
+
+
+def _has_functions(inp: CheckInput) -> bool:
+    return any(v.functions for v in inp.source_contract.variables)
+
+
+def _has_term_arguments(inp: CheckInput) -> bool:
+    return any(t.arguments and t.id in inp.term_defs for t in inp.target_contract.terms)
+
+
 # --- value, attributes, references ------------------------------------------------------
 
 
@@ -52,16 +91,28 @@ def value(inp: CheckInput) -> Iterator[str]:
         yield "the translation has a value but the source has only attributes"
 
 
-@rule("ftl.attributes", ERROR, "Same attribute names as the source.")
+@rule(
+    "ftl.attributes",
+    ERROR,
+    "Same attribute names as the source.",
+    applies=_either("attributes"),
+)
 def attributes(inp: CheckInput) -> Iterator[str]:
     source, target = set(inp.source_contract.attributes), set(inp.target_contract.attributes)
     for name in sorted(source - target):
         yield f"missing attribute .{name}"
+    if inp.target.kind is UnitKind.TERM:
+        return  # term attributes are private to a locale: Slovak adds its own .gender
     for name in sorted(target - source):
         yield f"unexpected attribute .{name} (not in the source)"
 
 
-@rule("ftl.variables", ERROR, "Exactly the source's variables: none missing, none invented.")
+@rule(
+    "ftl.variables",
+    ERROR,
+    "Exactly the source's variables: none missing, none invented.",
+    applies=_either("variables"),
+)
 def variables(inp: CheckInput) -> Iterator[str]:
     source = inp.source_contract.variable_names
     target = inp.target_contract.variable_names - _term_parameters(inp)
@@ -71,7 +122,12 @@ def variables(inp: CheckInput) -> Iterator[str]:
         yield f"unknown variable {{ ${name} }}: variables must not be renamed or added"
 
 
-@rule("ftl.functions", ERROR, "Variables keep the source's NUMBER()/DATETIME() formatting.")
+@rule(
+    "ftl.functions",
+    ERROR,
+    "Variables keep the source's NUMBER()/DATETIME() formatting.",
+    applies=_has_functions,
+)
 def functions(inp: CheckInput) -> Iterator[str]:
     target = {v.name: set(v.functions) for v in inp.target_contract.variables}
     for var in inp.source_contract.variables:
@@ -82,17 +138,26 @@ def functions(inp: CheckInput) -> Iterator[str]:
                 yield f"${var.name} is no longer formatted with {function}(); keep the call"
 
 
-@rule("ftl.terms", ERROR, "Same term references as the source.")
+@rule(
+    "ftl.terms",
+    ERROR,
+    "Same term references as the source.",
+    applies=_either("terms"),
+)
 def terms(inp: CheckInput) -> Iterator[str]:
-    source = {t.id for t in inp.source_contract.terms}
-    target = {t.id for t in inp.target_contract.terms}
+    # Displayed references only: a select on a term's attribute is covered by ftl.select
+    # and must not hide that the name itself is gone.
+    source = {t.id for t in inp.source_contract.terms if t.attribute is None}
+    target = {t.id for t in inp.target_contract.terms if t.attribute is None}
     for term_id in sorted(source - target):
         yield f"missing term reference {{ {term_id} }}"
     for term_id in sorted(target - source):
         yield f"unexpected term reference {{ {term_id} }} (not in the source)"
 
 
-@rule("ftl.messages", ERROR, "Same message references as the source.")
+@rule(
+    "ftl.messages", ERROR, "Same message references as the source.", applies=_either("message_refs")
+)
 def messages(inp: CheckInput) -> Iterator[str]:
     source, target = set(inp.source_contract.message_refs), set(inp.target_contract.message_refs)
     for ref in sorted(source - target):
@@ -101,8 +166,32 @@ def messages(inp: CheckInput) -> Iterator[str]:
         yield f"unexpected message reference {{ {ref} }} (not in the source)"
 
 
-@rule("ftl.term.arguments", ERROR, "Term arguments name variants the target term defines.")
+@rule(
+    "ftl.term.arguments",
+    ERROR,
+    "Term arguments name variants the target term defines.",
+    applies=_has_term_arguments,
+)
 def term_arguments(inp: CheckInput) -> Iterator[str]:
+    for ref, name, arg, variants in _term_arguments(inp):
+        if name in variants and arg not in variants[name]:
+            yield f"{ref}: {arg!r} is not defined; use one of {', '.join(variants[name])}"
+
+
+@rule(
+    "ftl.term.arguments.unused",
+    WARNING,
+    "Term arguments have an effect: the target term selects on them.",
+    applies=_has_term_arguments,
+)
+def term_arguments_unused(inp: CheckInput) -> Iterator[str]:
+    for ref, name, _, variants in _term_arguments(inp):
+        if name not in variants:
+            yield f"{ref}: the {inp.locale} definition has no ${name} variants"
+
+
+def _term_arguments(inp: CheckInput) -> Iterator[tuple[str, str, str, dict[str, list[str]]]]:
+    """(reference, argument name, argument value, variants the definition has by name)."""
     for use in inp.target_contract.terms:
         definition = inp.term_defs.get(use.id)
         if definition is None or not use.arguments:
@@ -113,14 +202,7 @@ def term_arguments(inp: CheckInput) -> Iterator[str]:
                 keys = variants.setdefault(select.variable, [])
                 keys += [k for k in select.keys if k not in keys]
         for name, arg in use.arguments:
-            ref = f'{{ {use.id}({name}: "{arg}") }}'
-            if name not in variants:
-                yield (
-                    f"{ref}: the {inp.locale} definition of {use.id} has no ${name} "
-                    "variants; remove the argument"
-                )
-            elif arg not in variants[name]:
-                yield f"{ref}: {arg!r} is not defined; use one of {', '.join(variants[name])}"
+            yield f'{{ {use.id}({name}: "{arg}") }}', name, arg, variants
 
 
 # --- selects and plurals ----------------------------------------------------------------
@@ -172,12 +254,15 @@ def _plural_targets(inp: CheckInput) -> list[tuple[SelectInfo, SelectInfo | None
     "ftl.select",
     ERROR,
     "Selects keep their selector, keys and default; only plural selects may be added.",
+    applies=_either("selects"),
 )
 def selects(inp: CheckInput) -> Iterator[str]:
     source = _by_identity(inp.source_contract.selects)
     target = _by_identity(inp.target_contract.selects)
     for identity, wanted in source.items():
-        if len(target.get(identity, [])) < len(wanted):
+        # A source plural select with a single variant chooses nothing, so it may go.
+        needed = [w for w in wanted if len(w.keys) > 1 or w.kind is not SelectKind.PLURAL]
+        if len(target.get(identity, [])) < len(needed):
             yield f"missing the select on {wanted[0].selector} {_where(wanted[0].path)}"
 
     names = inp.source_contract.variable_names
@@ -202,7 +287,12 @@ def selects(inp: CheckInput) -> Iterator[str]:
             )
 
 
-@rule("ftl.plural.categories", ERROR, "Plural keys are CLDR categories of the target locale.")
+@rule(
+    "ftl.plural.categories",
+    ERROR,
+    "Plural keys are CLDR categories of the target locale.",
+    applies=_has_plurals,
+)
 def plural_categories(inp: CheckInput) -> Iterator[str]:
     plurals = get_locale(inp.locale).plurals
     for target, source in _plural_targets(inp):
@@ -226,11 +316,40 @@ def _examples(locale: str, categories: list[str]) -> str:
     return "; ".join(f"{c} = {', '.join(examples[c])}" for c in categories)
 
 
-@rule("ftl.plural.coverage", ERROR, "Plural selects cover every category integers reach.")
+def _exactly_covered(keys: tuple[str, ...], locale: str) -> set[str]:
+    """Categories whose every example integer has an exact key: ``[1]`` covers ``one``."""
+    return {
+        category
+        for category, numbers in get_locale(locale).plurals.examples
+        if numbers and "…" not in numbers and all(n in keys for n in numbers)
+    }
+
+
+def _waived(target: SelectInfo, source: SelectInfo | None) -> set[str]:
+    """Required categories the source shows are not needed here.
+
+    Sources sometimes select only on exact numbers (``[1] Delete Page *[other] Delete
+    Pages``) or have nothing but a default (the count is never 1).
+    """
+    if source is None or any(not _is_numeric(k) for k in source.keys if k != source.default):
+        return set()
+    if not target.shows_variable:
+        return {"zero", "one", "two", "few", "many"}  # no number on screen to agree with
+    return set() if "1" in source.keys else {"one"}
+
+
+@rule(
+    "ftl.plural.coverage",
+    ERROR,
+    "Plural selects cover every category integers reach.",
+    applies=_has_plurals,
+)
 def plural_coverage(inp: CheckInput) -> Iterator[str]:
     required = get_locale(inp.locale).plurals.required
-    for target, _ in _plural_targets(inp):
-        missing = [c for c in required if c not in target.keys]
+    for target, source in _plural_targets(inp):
+        covered = {*target.keys, *_exactly_covered(target.keys, inp.locale)}
+        waived = _waived(target, source)
+        missing = [c for c in required if c not in covered and c not in waived]
         if missing:
             yield (
                 f"the plural select on {target.selector} {_where(target.path)} is missing "
@@ -242,6 +361,7 @@ def plural_coverage(inp: CheckInput) -> Iterator[str]:
     "ftl.plural.decimals",
     WARNING,
     "A plural select on a number shown with fraction digits covers the decimal categories.",
+    applies=_has_decimal_plurals,
 )
 def plural_decimals(inp: CheckInput) -> Iterator[str]:
     decimal = get_locale(inp.locale).plurals.decimal
@@ -256,7 +376,12 @@ def plural_decimals(inp: CheckInput) -> Iterator[str]:
             )
 
 
-@rule("ftl.plural.default", WARNING, "Plural selects default to *[other].")
+@rule(
+    "ftl.plural.default",
+    WARNING,
+    "Plural selects default to *[other].",
+    applies=_has_plurals,
+)
 def plural_default(inp: CheckInput) -> Iterator[str]:
     for target, source in _plural_targets(inp):
         if target.default != "other" and (source is None or source.default != target.default):
@@ -304,7 +429,12 @@ def _markup_problems(entry: ast.Message | ast.Term) -> list[str]:
     return problems
 
 
-@rule("ftl.markup", ERROR, "Inline markup and data-l10n-name values preserved and balanced.")
+@rule(
+    "ftl.markup",
+    ERROR,
+    "Inline markup and data-l10n-name values preserved and balanced.",
+    applies=_either("markup"),
+)
 def markup(inp: CheckInput) -> Iterator[str]:
     source, target = set(inp.source_contract.markup), set(inp.target_contract.markup)
     for tag in sorted(source - target):
@@ -315,7 +445,7 @@ def markup(inp: CheckInput) -> Iterator[str]:
         yield from _markup_problems(inp.target.entry)
 
 
-def _label_text(pattern: ast.Pattern, inp: CheckInput) -> tuple[str, bool]:
+def _label_text(pattern: ast.Pattern, term_defs: Mapping[str, Unit]) -> tuple[str, bool]:
     """All literal text a label can show, and whether part of it is unknown (references)."""
     parts: list[str] = []
     unknown = False
@@ -331,7 +461,7 @@ def _label_text(pattern: ast.Pattern, inp: CheckInput) -> tuple[str, bool]:
                 for variant in expression.variants:
                     walk(variant.value)
             elif isinstance(expression, ast.TermReference):
-                definition = inp.term_defs.get(f"-{expression.id.name}")
+                definition = term_defs.get(f"-{expression.id.name}")
                 if definition is not None and definition.entry.value is not None:
                     walk(definition.entry.value)
                 else:
@@ -345,7 +475,22 @@ def _label_text(pattern: ast.Pattern, inp: CheckInput) -> tuple[str, bool]:
     return "".join(parts), unknown
 
 
-@rule("ftl.accesskey", ERROR, ".accesskey is one character that appears in the translated label.")
+def _source_key_is_outside_label(inp: CheckInput, key: str) -> bool:
+    attrs = {a.id.name: a.value for a in inp.source.entry.attributes}
+    label = attrs.get("label") or inp.source.entry.value
+    source_key = plain_text(attrs.get("accesskey"))
+    if source_key is None or label is None or source_key.casefold() != key.casefold():
+        return False
+    text, unknown = _label_text(label, {})
+    return not unknown and source_key.casefold() not in text.casefold()
+
+
+@rule(
+    "ftl.accesskey",
+    WARNING,
+    ".accesskey is one character that appears in the translated label.",
+    applies=_has_accesskey,
+)
 def accesskey(inp: CheckInput) -> Iterator[str]:
     attrs = {a.id.name: a.value for a in inp.target.entry.attributes}
     if "accesskey" not in attrs:
@@ -359,7 +504,9 @@ def accesskey(inp: CheckInput) -> Iterator[str]:
     label = attrs.get("label") or inp.target.entry.value
     if label is None:
         return
-    text, unknown = _label_text(label, inp)
+    if _source_key_is_outside_label(inp, key):
+        return  # the source doesn't underline a label character either (Inspect, "Q")
+    text, unknown = _label_text(label, inp.term_defs)
     if key.casefold() not in text.casefold() and not unknown:
         yield f'.accesskey "{key}" does not appear in the label "{text.strip()}"'
 
@@ -367,7 +514,12 @@ def accesskey(inp: CheckInput) -> Iterator[str]:
 # --- term definitions -------------------------------------------------------------------
 
 
-@rule("ftl.term.attributes", ERROR, "Term attributes keep an allowed, untranslated value.")
+@rule(
+    "ftl.term.attributes",
+    ERROR,
+    "Term attributes keep an allowed, untranslated value.",
+    applies=_is_term,
+)
 def term_attributes(inp: CheckInput) -> Iterator[str]:
     if inp.target.kind is not UnitKind.TERM:
         return
@@ -386,64 +538,87 @@ def term_attributes(inp: CheckInput) -> Iterator[str]:
             )
 
 
-def _case_select(entry: ast.Message | ast.Term) -> ast.SelectExpression | None:
-    if entry.value is None:
-        return None
-    for element in entry.value.elements:
-        if isinstance(element, ast.Placeable):
-            expression = element.expression
-            if (
-                isinstance(expression, ast.SelectExpression)
-                and isinstance(expression.selector, ast.VariableReference)
-                and expression.selector.id.name == "case"
-            ):
-                return expression
-    return None
+def _case_selects(entry: ast.Message | ast.Term) -> list[ast.SelectExpression]:
+    """Every select on ``$case`` in the value, including ones nested in other selects."""
+    found: list[ast.SelectExpression] = []
+
+    def walk(pattern: ast.Pattern | None) -> None:
+        for element in pattern.elements if pattern is not None else ():
+            expression = getattr(element, "expression", None)
+            if not isinstance(expression, ast.SelectExpression):
+                continue
+            selector = expression.selector
+            if isinstance(selector, ast.VariableReference) and selector.id.name == "case":
+                found.append(expression)
+            for variant in expression.variants:
+                walk(variant.value)
+
+    walk(entry.value)
+    return found
 
 
 def _key(variant: ast.Variant) -> str:
     return variant.key.name if isinstance(variant.key, ast.Identifier) else variant.key.value
 
 
+def _wanted_cases(locale: str) -> str:
+    cases = get_locale(locale).term_cases
+    return ", ".join([f"*[{cases[0]}]", *(f"[{c}]" for c in cases[1:])])
+
+
 @rule(
     "ftl.term.cases",
     ERROR,
-    "In locales with case forms, a term value is a $case select with the configured keys.",
+    "A term's $case select has exactly the locale's configured cases.",
+    applies=_is_case_term,
 )
 def term_cases(inp: CheckInput) -> Iterator[str]:
+    if not _is_case_term(inp):
+        return
     cases = get_locale(inp.locale).term_cases
-    if inp.target.kind is not UnitKind.TERM or not cases:
-        return
-    wanted = ", ".join([f"*[{cases[0]}]", *(f"[{c}]" for c in cases[1:])])
-    select = _case_select(inp.target.entry)
-    if select is None:
-        yield f"the {inp.locale} value must be a select on $case with variants {wanted}"
-        return
-    keys = [_key(v) for v in select.variants]
-    default = next(_key(v) for v in select.variants if v.default)
-    missing = [c for c in cases if c not in keys]
-    extra = [k for k in keys if k not in cases]
-    if missing:
-        yield f"the $case select is missing {', '.join(missing)}"
-    if extra:
-        yield f"the $case select has unknown cases {', '.join(extra)}; use {wanted}"
-    if default != cases[0]:
-        yield f"the $case select must default to *[{cases[0]}], not *[{default}]"
+    for select in _case_selects(inp.target.entry):
+        keys = [_key(v) for v in select.variants]
+        default = next(_key(v) for v in select.variants if v.default)
+        missing = [c for c in cases if c not in keys]
+        extra = [k for k in keys if k not in cases]
+        if missing:
+            yield f"the $case select is missing {', '.join(missing)}"
+        if extra:
+            yield (
+                f"the $case select has unknown cases {', '.join(extra)}; "
+                f"use {_wanted_cases(inp.locale)}"
+            )
+        if default != cases[0]:
+            yield f"the $case select must default to *[{cases[0]}], not *[{default}]"
 
 
-@rule("ftl.term.uninflected", WARNING, "A term's case forms are not all identical.")
+@rule(
+    "ftl.term.no-cases",
+    WARNING,
+    "In locales with case forms, a term defines them.",
+    applies=_is_case_term,
+)
+def term_no_cases(inp: CheckInput) -> Iterator[str]:
+    if _is_case_term(inp) and not _case_selects(inp.target.entry):
+        yield f"the {inp.locale} value has no $case variants {_wanted_cases(inp.locale)}"
+
+
+@rule(
+    "ftl.term.uninflected",
+    WARNING,
+    "A term's case forms are not all identical.",
+    applies=_is_case_term,
+)
 def term_uninflected(inp: CheckInput) -> Iterator[str]:
-    if inp.target.kind is not UnitKind.TERM or not get_locale(inp.locale).term_cases:
+    if not _is_case_term(inp):
         return
-    select = _case_select(inp.target.entry)
-    if select is None or len(select.variants) < 2:
-        return
-    forms = {plain_text(v.value) for v in select.variants}
-    if len(forms) == 1 and None not in forms:
-        yield (
-            f'all {len(select.variants)} case forms are "{forms.pop()}"; inflect them '
-            "unless the name is indeclinable"
-        )
+    for select in _case_selects(inp.target.entry):
+        forms = {plain_text(v.value) for v in select.variants}
+        if len(select.variants) > 1 and len(forms) == 1 and None not in forms:
+            yield (
+                f'all {len(select.variants)} case forms are "{forms.pop()}"; inflect them '
+                "unless the name is indeclinable"
+            )
 
 
 # --- rendering --------------------------------------------------------------------------
@@ -452,8 +627,12 @@ def term_uninflected(inp: CheckInput) -> Iterator[str]:
 @rule("ftl.render", ERROR, "Formats without runtime errors for every plural sample number.")
 def render(inp: CheckInput) -> Iterator[str]:
     types = variable_types([inp.source_contract, inp.target_contract], inp.source.comment)
-    seen: set[str] = set()
-    for rendering in render_unit(inp.target, inp.locale, types, list(inp.term_defs.values())):
+    renderings = render_unit(inp.target, inp.locale, types, list(inp.term_defs.values()))
+    if not any(r.errors for r in renderings):
+        return
+    # What fails for the source too is a gap in fluent.runtime, not the translation.
+    seen = {e for r in render_unit(inp.source, SOURCE_LOCALE, types) for e in r.errors}
+    for rendering in renderings:
         for error in rendering.errors:
             if error not in seen:
                 seen.add(error)

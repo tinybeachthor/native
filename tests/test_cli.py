@@ -23,7 +23,7 @@ def test_translate_show_prompt_makes_no_api_call():
         app, ["translate", str(FIXTURES / "browser.ftl"), "-l", "sk-SK", "--show-prompt"]
     )
     assert result.exit_code == 0, result.output
-    assert "--- system (translate-v3) ---" in result.stdout
+    assert "--- system (translate-v4) ---" in result.stdout
     assert "  .gender: one of feminine, masculine" in result.stdout
     assert "Translate the Fluent entry `-brand-short-name` into: sk-SK." in result.stdout
 

@@ -7,8 +7,8 @@ has at least one firing and one clean case.
 import pytest
 
 from native.fluent import parse_file, parse_resource
-from native.pipeline import term_attribute_values
 from native.qa import RULES, Severity, validate_text, validate_unit
+from native.terms import term_attribute_values
 
 from ..conftest import FIXTURES
 
@@ -189,9 +189,8 @@ def test_term_argument_without_variants():
     target = 'update-restart = Reinicia { -brand-short-name(case: "acc") }\n'
     assert issues("update-restart", target, locale="es-ES", term_defs=es_brand) == [
         (
-            "ftl.term.arguments",
-            '{ -brand-short-name(case: "acc") }: the es-ES definition of -brand-short-name '
-            "has no $case variants; remove the argument",
+            "ftl.term.arguments.unused",
+            '{ -brand-short-name(case: "acc") }: the es-ES definition has no $case variants',
         )
     ]
 
@@ -465,12 +464,11 @@ def test_term_attribute_values_are_not_translated():
     assert issues("-brand-short-name", brand(CASES, "feminine")) == []
 
 
-def test_term_cases_required_in_slovak():
+def test_term_without_cases_is_a_warning_in_slovak():
     assert issues("-brand-short-name", brand("    Firefox")) == [
         (
-            "ftl.term.cases",
-            "the sk-SK value must be a select on $case with variants "
-            "*[nom], [gen], [dat], [acc], [loc], [ins]",
+            "ftl.term.no-cases",
+            "the sk-SK value has no $case variants *[nom], [gen], [dat], [acc], [loc], [ins]",
         )
     ]
     assert issues("-brand-short-name", brand("    Firefox"), locale="es-ES") == []
@@ -525,4 +523,121 @@ def test_render_missing_term_attribute():
             "value with no arguments: FluentReferenceError: Unknown attribute: "
             "-brand-short-name.gender",
         )
+    ]
+
+
+# --- false positives found on the Firefox references (qa-v2) ----------------------------
+
+
+def plural(*variants: str, shown: bool = False) -> str:
+    text = "{ $n } x" if shown else "x"
+    lines = "\n".join(f"        {v} {text}" for v in variants)
+    return f"m =\n    {{ $n ->\n{lines}\n    }}\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "locale", "missing"),
+    [
+        # [1] covers "one"; without the number on screen Slovak needs no "few".
+        (plural("[1]", "*[other]"), plural("[1]", "*[other]"), "sk-SK", False),
+        (plural("[1]", "*[other]"), plural("[1]", "*[other]"), "es-ES", False),
+        # With the number on screen it does.
+        (
+            plural("[1]", "*[other]", shown=True),
+            plural("[1]", "*[other]", shown=True),
+            "sk-SK",
+            True,
+        ),
+        # A default-only source never shows 1, but Slovak still needs "few" for 2-4.
+        (plural("*[other]", shown=True), plural("*[other]", shown=True), "es-ES", False),
+        (plural("*[other]", shown=True), plural("*[other]", shown=True), "sk-SK", True),
+        # A source that does distinguish "one" waives nothing.
+        (plural("[one]", "*[other]"), plural("*[other]"), "es-ES", True),
+        (plural("[one]", "*[other]"), plural("[one]", "*[other]"), "sk-SK", True),
+    ],
+)
+def test_plural_coverage_follows_the_source(source, target, locale, missing):
+    found = rule_ids(source, target, locale=locale)
+    assert found == (["ftl.plural.coverage"] if missing else [])
+
+
+def test_single_variant_select_may_be_dropped():
+    assert issues(plural("*[other]", shown=True), "m = { $n } x\n", locale="es-ES") == []
+    assert rule_ids(plural("[one]", "*[other]", shown=True), "m = { $n } x\n") == ["ftl.select"]
+
+
+def test_text_that_looks_like_a_tag_may_be_translated():
+    assert issues("m = <anonymous> <no label>\n", "m = <anonymná> <bez názvu>\n") == []
+    assert rule_ids("m = <moz-x>a</moz-x>\n", "m = a\n") == ["ftl.markup"] * 2
+    source = 'm = <embed data-l10n-name="x">\n'
+    assert rule_ids(source, "m = nič\n") == ["ftl.markup"]
+
+
+def test_term_may_add_attributes_but_messages_may_not():
+    target = "-t = Pocket\n    .gender = masculine\n"
+    assert rule_ids("-t = Pocket\n", target, locale="es-ES") == []
+    assert rule_ids("m = Pocket\n", "m = Pocket\n    .x = y\n") == ["ftl.attributes"]
+
+
+def test_nested_case_selects_are_checked():
+    source = "-t =\n    { $form ->\n        [a] Window\n       *[b] Windows\n    }\n"
+    nested = (
+        "-t =\n    { $form ->\n        [a]\n            { $case ->\n"
+        "               *[nom] Okno\n                [gen] Okna\n            }\n"
+        "       *[b] Okná\n    }\n"
+    )
+    assert issues(source, nested) == [
+        ("ftl.term.cases", "the $case select is missing dat, acc, loc, ins")
+    ]
+
+
+def test_accesskey_outside_the_source_label_is_allowed():
+    source = "m =\n    .label = Inspect\n    .accesskey = Q\n"
+    target = "m =\n    .label = Preskúmať\n    .accesskey = Q\n"
+    assert issues(source, target) == []
+    assert rule_ids(source, target.replace("= Q", "= X")) == ["ftl.accesskey"]
+    result = validate_text(unit(source), "sk-SK", target.replace("= Q", "= X"))
+    assert result.issues[0].severity is Severity.WARNING
+
+
+def test_platform_function_renders():
+    source = "m =\n    { PLATFORM() ->\n        [macos] a\n       *[other] b\n    }\n"
+    assert issues(source, source) == []
+
+
+def test_rendering_error_shared_with_the_source_is_not_reported():
+    source = "m = { NUMBER($n, maxFractionalUnits: 2) }\n"
+    assert issues(source, source) == []
+
+
+def test_rule_applies_whenever_it_fires():
+    """`applies` is the denominator of the calibration, so it must not miss a firing."""
+    translated = list(SK_BROWSER.values())
+    cases = [
+        (src, unit(src.id + t.source[len(t.id) :]))
+        for src in SOURCE.values()
+        for t in translated
+        if src.kind is t.kind
+    ]
+    for src, target in cases:
+        result = validate_unit(src, "sk-SK", target, SK_BRAND, ALLOWED.get(src.id, {}))
+        assert {i.rule_id for i in result.issues} <= set(result.applicable)
+
+
+def test_self_reference_is_reported_not_a_crash():
+    found = issues("newtab-welcome", "newtab-welcome = { newtab-welcome }\n")
+    assert found[-1] == (
+        "ftl.render",
+        "value with no arguments: RecursionError: the entry references itself",
+    )
+
+
+def test_dropped_term_is_reported_even_if_a_select_still_uses_it():
+    brand_updated = SK_BROWSER["brand-updated"].source
+    target = brand_updated.replace("{ -brand-short-name } bol", "Prehliadač bol").replace(
+        "{ -brand-short-name } bola", "Aplikácia bola"
+    )
+    target = target.replace("{ -brand-short-name }", "Aplikácia")
+    assert issues("brand-updated", target) == [
+        ("ftl.terms", "missing term reference { -brand-short-name }")
     ]

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -24,11 +24,12 @@ from typing import Any
 
 import anthropic
 
-from native.fluent import SelectKind, Unit, UnitKind, extract_contract, parse_resource, plain_text
+from native.fluent import Unit, UnitKind, extract_contract, parse_resource
 from native.prompts.repair import build_repair_prompt
 from native.prompts.translate import TranslationInput, build_prompt
 from native.providers import CachedProvider, CacheMissError, Prompt, ProviderError
 from native.qa import QA_VERSION, Issue, Severity, Validation, validate_text
+from native.terms import term_attribute_values
 
 DEFAULT_REPAIR_ROUNDS = 2
 
@@ -40,6 +41,7 @@ FATAL_API_ERRORS = (
     anthropic.PermissionDeniedError,
     anthropic.NotFoundError,
     anthropic.BadRequestError,
+    anthropic.WorkloadIdentityError,  # the login could not be refreshed
 )
 
 # Errors that fail one request but not the run.
@@ -50,15 +52,17 @@ _RESPONSE_ERRORS = (json.JSONDecodeError, KeyError, TypeError)
 class RunAbortedError(RuntimeError):
     """A fatal API error stopped the run; no results should be written."""
 
-    def __init__(self, unit_id: str, cause: anthropic.APIStatusError):
+    def __init__(self, unit_id: str, cause: anthropic.AnthropicError):
         self.unit_id = unit_id
         self.cause = cause
         self.request_id = getattr(cause, "request_id", None)
-        message = cause.message
-        if isinstance(cause.body, dict) and isinstance(cause.body.get("error"), dict):
-            message = cause.body["error"].get("message", message)
+        message = getattr(cause, "message", None) or str(cause)
+        body = getattr(cause, "body", None)
+        if isinstance(body, dict) and isinstance(body.get("error"), dict):
+            message = body["error"].get("message", message)
+        status = getattr(cause, "status_code", None)
         super().__init__(
-            f"{type(cause).__name__} ({cause.status_code}) on {unit_id}: {message}"
+            f"{type(cause).__name__} ({status}) on {unit_id}: {message}"
             + (f" [request_id={self.request_id}]" if self.request_id else "")
         )
 
@@ -124,6 +128,8 @@ class UnitResult:
     model: str | None = None
     usage: dict[str, int] = field(default_factory=dict)
     """Token usage of the requests that were not served from the cache."""
+    total_usage: dict[str, int] = field(default_factory=dict)
+    """Token usage of every request, as recorded when it was first made."""
     requests: int = 0
 
     @property
@@ -169,6 +175,14 @@ class TranslationRun:
                 total[k] = total.get(k, 0) + v
         return total
 
+    @property
+    def total_usage(self) -> dict[str, int]:
+        total: dict[str, int] = {}
+        for unit in self.units:
+            for k, v in unit.total_usage.items():
+                total[k] = total.get(k, 0) + v
+        return total
+
     def status_counts(self, locale: str) -> dict[str, int]:
         counts = {s.value: 0 for s in Status}
         for unit in self.units:
@@ -186,30 +200,6 @@ class TranslationRun:
         }
 
 
-def term_attribute_values(units: Sequence[Unit]) -> dict[str, dict[str, tuple[str, ...]]]:
-    """Allowed values for each term attribute: the source value plus every key that a
-    select on that attribute (``{ -term.attr -> [key] … }``) uses anywhere in ``units``.
-
-    Translations must keep these values verbatim, otherwise selects stop matching.
-    """
-    values: dict[str, dict[str, set[str]]] = {}
-    for unit in units:
-        if unit.kind is UnitKind.TERM:
-            for attribute in unit.entry.attributes:
-                text = plain_text(attribute.value)
-                bucket = values.setdefault(unit.id, {}).setdefault(attribute.id.name, set())
-                if text:
-                    bucket.add(text)
-        for select in extract_contract(unit).selects:
-            if select.kind is SelectKind.TERM_ATTRIBUTE:
-                term_id, attr = select.selector.split(".", 1)
-                values.setdefault(term_id, {}).setdefault(attr, set()).update(select.keys)
-    return {
-        term_id: {attr: tuple(sorted(keys)) for attr, keys in attrs.items()}
-        for term_id, attrs in values.items()
-    }
-
-
 class _Requests:
     """Send one unit's prompts and keep account of usage and cache hits."""
 
@@ -219,11 +209,14 @@ class _Requests:
         self.all_cached = True
         self.model: str | None = None
         self.usage: dict[str, int] = {}
+        self.total_usage: dict[str, int] = {}
 
     def translations(self, prompt: Prompt) -> dict[str, Any]:
         result = self.provider.complete(prompt)
         self.count += 1
         self.model = self.model or result.model
+        for k, v in result.usage.items():
+            self.total_usage[k] = self.total_usage.get(k, 0) + v
         if not result.cached:
             self.all_cached = False
             for k, v in result.usage.items():
@@ -287,6 +280,7 @@ def _translate_unit(
             cached=requests.all_cached and requests.count > 0,
             model=requests.model,
             usage=requests.usage,
+            total_usage=requests.total_usage,
             requests=requests.count,
             **kwargs,
         )
@@ -344,7 +338,7 @@ def _run_batch(
 ) -> list[UnitResult]:
     """Translate units; on the first fatal API error, start no new requests and abort."""
     aborted = threading.Event()
-    first_error: list[tuple[str, anthropic.APIStatusError]] = []
+    first_error: list[tuple[str, anthropic.AnthropicError]] = []
     lock = threading.Lock()
 
     def one(unit: Unit) -> UnitResult | None:
@@ -377,8 +371,12 @@ def translate_units(
     provider: CachedProvider,
     concurrency: int = 4,
     repair_rounds: int = DEFAULT_REPAIR_ROUNDS,
+    known_terms: Mapping[str, Mapping[str, Unit]] | None = None,
 ) -> TranslationRun:
     """Translate, validate and repair units.
+
+    ``known_terms`` are target-locale term definitions from outside ``units`` (by locale
+    and ID); a term translated in this run takes precedence.
 
     Raises :class:`RunAbortedError` on a fatal API error.
     """
@@ -391,7 +389,7 @@ def translate_units(
     attr_values = term_attribute_values(units)
     term_results = _run_batch(provider, terms, locales, {}, attr_values, concurrency, repair_rounds)
     # Only accepted term translations become context (and QA input) for messages.
-    term_defs: dict[str, dict[str, Unit]] = {code: {} for code in locales}
+    term_defs = {code: dict((known_terms or {}).get(code, {})) for code in locales}
     for r in term_results:
         for code, loc in r.locales.items():
             if loc.accepted and loc.ftl is not None:
@@ -402,6 +400,8 @@ def translate_units(
     )
 
     by_id = {r.unit_id: r for r in (*term_results, *message_results)}
+    if len(by_id) != len(units):
+        raise ValueError("unit IDs must be unique within a run")
     return TranslationRun(locales, tuple(by_id[u.id] for u in units))
 
 

@@ -30,15 +30,20 @@ An LLM-backed translation service for UI strings that treats the model as a
   (variables, terms, attributes, selects/plurals, markup) with CLDR plural
   requirements per target locale.
 - **M1** done: Claude translation (default `claude-haiku-5-5`) with structured output,
-  a content-addressed SQLite response cache, and prompt `translate-v3`. Terms are
+  a content-addressed SQLite response cache, and prompt `translate-v4`. Terms are
   translated first and their target definitions (e.g. Slovak case forms) are given
   to the messages that use them. The 15-entry fixture translates into all four
-  locales for about half a US cent; re-runs are served from the cache.
-- **M2** done: 20 structural QA rules (placeholders, terms and case arguments,
+  locales for about half a US cent (measured with v3; v4 has not been run yet);
+  re-runs are served from the cache.
+- **M2** done: 22 structural QA rules (placeholders, terms and case arguments,
   selects, CLDR plural categories, markup, access keys, term metadata, runtime
   rendering) check every translation. Locales with errors are re-prompted with the
   issue list (up to 2 cached rounds); what still fails is `needs_review`, left out of
   the output and listed in `<out>/<file>.qa.json`.
+- **M3** started: Firefox corpus (13k entries × 4 locales), rules calibrated on the
+  human translations, seeded errors, dev/test split, chrF++ and a benchmark runner.
+  First dev run (Haiku 5.5, low effort, 300 messages, $0.125): chrF++ 81 es-ES,
+  80 es-MX, 69 sk-SK; all pass QA after repair. See [`bench/reports/`](bench/reports/).
 
 ```bash
 uv run native inspect tests/fixtures/ftl/browser.ftl -l sk-SK
@@ -101,8 +106,22 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
-## Planned usage
+## Benchmark commands
 
 ```bash
-uv run native bench run --suite firefox-dev --arm opus-low
+uv run native bench fetch
 ```
+
+```bash
+uv run native bench calibrate
+```
+
+```bash
+uv run native bench run --suite firefox-dev --arm source-copy
+```
+
+```bash
+uv run native bench run --suite firefox-dev --arm haiku-low --estimate
+```
+
+Without `--estimate`, a paid arm shows the estimate and asks before it spends anything.

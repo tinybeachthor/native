@@ -1,6 +1,6 @@
 # 002 — Benchmark and translation corpus
 
-Status: proposed · Date: 2026-11-27
+Status: in progress (Tier 1 loader, calibration and runner done) · Date: 2026-11-27
 
 ## What we need to measure
 
@@ -134,10 +134,62 @@ the final prototype comparison; native speakers needed for sk and es-MX.
 - Every LLM call goes through the cache, so re-running a report is free and exact.
 - Before running the full test set, measure cost on dev and get an explicit go-ahead.
 
+## Findings from the corpus (M3, 2026-11-29)
+
+Pinned in `bench/datasets/firefox.yaml`; 13,423 source entries, no unparseable ones,
+human translations for 100% (en-GB, sk), 98.5% (es-ES) and 93.6% (es-MX) of them.
+
+- **en-GB is a weak reference**: 90% of entries equal en-US, so copying the source
+  scores 99 chrF++. Judge en-GB by spelling rules (plan 003 D), not chrF.
+- **Structural QA does not detect untranslated text**: English passes as Spanish for
+  300/300 dev entries. Never report the QA pass rate without a quality metric.
+- Address form: sk formal `vy` (678 entries with vy-pronouns, 2 with ty); es-MX `tú`
+  (938 entries with tú/tu/ti, against 2 with usted); es-ES **formal** (974 entries with
+  su/sus and 497 with formal imperatives, against 18 informal and 0 with tú/tu/ti).
+- en-GB uses `-ise`, `colour`, `licence`, `centre`, `cancelled`, "dialogue".
+- Slovak quotes: Firefox mostly uses “…” (148 lines) rather than the standard „…“ (10).
+- Slovak terms: 10 of 35 have `$case` forms, always the six in `locales/sk-SK.yaml`.
+- `ftl.plural.decimals` never applied and `ftl.term.attributes` had no allowed values to
+  check (the source terms have no attributes), so neither is calibrated.
+
+The split (`bench/datasets/firefox-{dev,test}.ids`) takes messages that have all four
+translations and whose Slovak differs from the source, one per message ID, in equal
+strata as far as they last (test has only 30 selects and 22 long texts). Messages get
+the human term definitions as context. chrF++ compares rendered strings, so select
+syntax doesn't count. References were in public for years and are likely in the
+models' training data; the time-split is not built yet.
+
+## First dev run (Haiku 5.5, effort low, `translate-v4`, 2026-11-29)
+
+`bench/reports/firefox-dev-haiku-low.md`: 303 requests, $0.125 ($0.42 per 1,000
+messages in four locales); the estimate was $0.18.
+
+| | en-GB | es-ES | es-MX | sk-SK |
+|---|---|---|---|---|
+| chrF++ (source copy) | 99.1 (99.1) | 81.3 (31.7) | 79.6 (31.4) | 69.4 (25.4) |
+| Identical to the human text | 262 | 102 | 106 | 76 |
+
+- QA: 297 of 300 pass first try, 300 after repair, no warnings. All three failures are
+  the same: for a one-line message with markup the model left out
+  `id =`, in every locale at once. One repair round fixed each. The loop works live,
+  but it has only met this trivial error; a first-try failure rate of 1% says nothing
+  about meaning or grammar.
+- Address form follows v4: es-ES has no tú/tu/ti (54 su/sus, like the references);
+  es-MX is informal (54 tú/tu/ti, references 47); sk uses vy-forms only.
+- en-GB scores no better than copying the source. Many differences are the model being
+  right or stricter (adds the missing singular, "Finalise"), or house style ("web sites").
+  It did leave "CSS color" and "Firefox Color", which the references localise.
+- es-ES and es-MX are closer to each other (84.0 chrF++) than the references (78.0).
+- Slovak decimals are wrong at least once ("0,5 expirovaných"): needs M4 checks.
+- The references contain errors too ("Acivar buscador", "Actualizar carpeta" for a
+  noun), and the models have probably seen them. Compare arms, not absolute scores.
+
+Not known yet: run-to-run stability, and whether a stronger arm is worth its price.
+
 ## Steps
 
-1. `bench fetch` for Firefox (pinned SHAs) + FLORES+ + WMT24++.
-2. Fluent loader that pairs source/target messages by file + ID and tags strata.
-3. Build the challenge set (start with ~50 items, grow with each new rule).
-4. Metric runners (sacrebleu, COMET, CometKiwi) behind a common interface.
-5. Report generator + committed baseline report.
+1. `bench fetch` for Firefox (pinned SHAs) ✅ + FLORES+ + WMT24++.
+2. ✅ Fluent loader that pairs source/target messages by file + ID and tags strata.
+3. Seeded errors from the corpus ✅; hand-built challenge set (start with ~50 items, grow with each new rule).
+4. Metric runners (sacrebleu chrF++ ✅, COMET, CometKiwi) behind a common interface.
+5. ✅ Report generator + committed baseline report.

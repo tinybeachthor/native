@@ -3,7 +3,7 @@ name: Spanish (Spain)
 mozilla_code: es-ES
 guidance:
   - Spanish as used in Spain.
-  - Address the user informally (tú). Use vosotros for plural address only if the source addresses several people.
+  - Address the user formally with usted forms throughout (su, sus, le; imperatives such as haga, seleccione, introduzca), and several people with ustedes; never tú or vosotros forms. Prefer the bare verb form to writing the pronoun usted.
   - Spain vocabulary, e.g. ordenador, móvil.
   - Use opening ¿ and ¡ for questions and exclamations.
   - Sentence case for UI labels and buttons, not English Title Case.

@@ -9,8 +9,9 @@ from typing import Any
 
 from native.fluent import Contract, Unit
 
-QA_VERSION = "qa-v1"
-"""Bump when a rule changes what it reports. Repair prompts quote issue details, so a
+QA_VERSION = "qa-v2"
+"""Bump when a rule changes what it reports. ``qa-v2`` is the first version calibrated on
+the Firefox references (``bench/reports/``). Repair prompts quote issue details, so a
 rule change naturally gives repair rounds new cache keys."""
 
 
@@ -61,6 +62,9 @@ class Rule:
     description: str
     check: Check | None = None
     """None for rules applied while parsing the target (``ftl.parse``, ``ftl.id``)."""
+    applies: Callable[[CheckInput], bool] | None = None
+    """Whether the rule has anything to check; None means always. Only used to measure
+    how often a rule fires, so it must be true whenever ``check`` can yield."""
 
     def issue(self, locale: str, unit_id: str, detail: str) -> Issue:
         return Issue(self.id, self.severity, locale, unit_id, detail)
@@ -77,11 +81,16 @@ def register(rule: Rule) -> Rule:
     return rule
 
 
-def rule(rule_id: str, severity: Severity, description: str) -> Callable[[Check], Check]:
+def rule(
+    rule_id: str,
+    severity: Severity,
+    description: str,
+    applies: Callable[[CheckInput], bool] | None = None,
+) -> Callable[[Check], Check]:
     """Register ``check`` as a rule. A check yields one human-readable detail per issue."""
 
     def decorate(check: Check) -> Check:
-        register(Rule(rule_id, severity, description, check))
+        register(Rule(rule_id, severity, description, check, applies))
         return check
 
     return decorate

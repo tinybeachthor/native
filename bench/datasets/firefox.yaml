@@ -1,0 +1,10 @@
+# Mozilla Firefox localisation (MPL-2.0). `native bench fetch` checks out exactly these
+# commits into data/firefox/; changing one changes every report built on the corpus.
+source:
+  url: https://github.com/mozilla-l10n/firefox-l10n-source
+  commit: 3cffe8b4bd1358263fce277018f9fc514368b3c0
+  paths: []  # everything
+targets:
+  url: https://github.com/mozilla-l10n/firefox-l10n
+  commit: c54b762f98348d9d03acd6b3fb34498fa7deaf2e
+  paths: [en-GB, es-ES, es-MX, sk]
