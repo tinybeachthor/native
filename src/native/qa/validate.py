@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from native.fluent import FluentParseError, Unit, extract_contract, parse_resource
 from native.qa.model import RULES, CheckInput, Issue, Severity
-from native.qa.structural import ID, PARSE
+from native.qa.structural import ID, ID_ADDED, PARSE
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,28 @@ def validate_unit(
     return Validation(locale, source.id, target, tuple(issues), applicable)
 
 
+def _add_id(source: Unit, text: str) -> Unit | None:
+    """The entry made by putting ``source``'s ``id =`` in front of ``text``, if the parser
+    reads that as one entry with the source's shape (a value or not, the same attributes).
+
+    The model sometimes returns just the value of a one-line message that has markup.
+    The parser decides what is valid; the shape check stops ``.label = x`` (attributes
+    without an ID) from being read as a value that happens to contain ``.label = x``."""
+    try:
+        units = parse_resource(f"{source.id} = {text.strip()}\n")
+    except FluentParseError:
+        return None
+    if len(units) != 1 or units[0].id != source.id:
+        return None
+    (fixed,) = units
+    names = [a.id.name for a in fixed.entry.attributes]
+    if (fixed.entry.value is None) != (source.entry.value is None) or names != [
+        a.id.name for a in source.entry.attributes
+    ]:
+        return None
+    return fixed
+
+
 def validate_text(
     source: Unit,
     locale: str,
@@ -79,6 +101,11 @@ def validate_text(
     try:
         units = parse_resource(text if text.endswith("\n") else text + "\n")
     except FluentParseError as err:
+        fixed = _add_id(source, text)
+        if fixed is not None:
+            added = validate_unit(source, locale, fixed, term_defs, term_attribute_values)
+            note = ID_ADDED.issue(locale, source.id, f"the entry had no `{source.id} =`; added")
+            return replace(added, issues=(note, *added.issues))
         details = "; ".join(f"line {i.line}: {i.code} {i.message}" for i in err.issues)
         return fail(PARSE, f"invalid Fluent ({details})")
     if len(units) != 1:

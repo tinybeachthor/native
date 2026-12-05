@@ -22,6 +22,13 @@ WARNING = Severity.WARNING
 # Applied by the validator while parsing; registered so they are listed and documented.
 PARSE = register(Rule("ftl.parse", ERROR, "The translation is exactly one valid Fluent entry."))
 ID = register(Rule("ftl.id", ERROR, "The entry ID is unchanged."))
+ID_ADDED = register(
+    Rule(
+        "ftl.id.added",
+        WARNING,
+        "The model left out `id =`; it was added (applied while parsing, not a check).",
+    )
+)
 
 
 def _term_parameters(inp: CheckInput) -> frozenset[str]:

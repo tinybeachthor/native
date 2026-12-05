@@ -171,7 +171,8 @@ messages in four locales); the estimate was $0.18.
 
 - QA: 297 of 300 pass first try, 300 after repair, no warnings. All three failures are
   the same: for a one-line message with markup the model left out
-  `id =`, in every locale at once. One repair round fixed each. The loop works live,
+  `id =`, in every locale at once. One repair round fixed each (since `qa-v3` the ID
+  is put back without a request). The loop works live,
   but it has only met this trivial error; a first-try failure rate of 1% says nothing
   about meaning or grammar.
 - Address form follows v4: es-ES has no tú/tu/ti (54 su/sus, like the references);
@@ -196,7 +197,7 @@ all (low $0.128 and $0.131, medium $0.157). Reports:
 | Identical in all 3 low samples | 97.3% | 43.0% | 44.0% | 37.0% |
 | chrF++ between low samples | 99.9 | 91.9 | 92.3 | 87.8 |
 | chrF++ vs reference, low (3 samples) | 99.1 | 81.2–81.4 | 79.1–80.3 | 69.4–70.4 |
-| chrF++ vs reference, medium | 99.2 | 81.8 | 80.3 | 70.2 |
+| chrF++ vs reference, medium | 99.2 | 81.8 | 80.3 | 70.1 |
 
 - **The cache hides a lot.** Without it, more than half of the Spanish and Slovak
   entries come out differently on each draw. Most differences are wording ("Pruebe
@@ -212,9 +213,15 @@ all (low $0.128 and $0.131, medium $0.157). Reports:
   Medium thinks only 1.3× as much as low (941 output tokens per request against 743).
   Low stays the default; chrF++ can't see grammar, so this needs M4 checks or human
   review before it is settled.
-- **QA:** all 17 first-try failures in the four runs (1–2% of entries) are the same
+- **QA:** all 17 first-try failures in the four runs (1–2% of entries) were the same
   missing `id =`, and one repair round fixed every one. Pass/fail never changed
   between samples.
+- **Missing `id =` is now fixed without a model call** (`qa-v3`, plan 003): the
+  reports above were regenerated offline from the same cached responses, and all
+  four runs pass QA 300/300 on the first try, with `ftl.id.added` as a warning on 3
+  entries per locale in each run. chrF++ moved by at most 0.1. The cost lines no longer
+  include the 17 repair requests (about $0.001 in all), so they understate what was
+  spent by that much; the actual total was $0.416.
 
 Not known yet: whether Sonnet or Opus is worth its price.
 

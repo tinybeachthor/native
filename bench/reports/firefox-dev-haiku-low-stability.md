@@ -1,6 +1,6 @@
 # firefox-dev — haiku-low, stability over 3 samples
 
-Firefox source `3cffe8b4bd`, targets `c54b762f98`; QA `qa-v2`.
+Firefox source `3cffe8b4bd`, targets `c54b762f98`; QA `qa-v3`.
 
 - Arm: claude-haiku-5-5, effort low, prompt translate-v4
 - Samples: 3

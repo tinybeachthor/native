@@ -9,10 +9,12 @@ from typing import Any
 
 from native.fluent import Contract, Unit
 
-QA_VERSION = "qa-v2"
+QA_VERSION = "qa-v3"
 """Bump when a rule changes what it reports. ``qa-v2`` is the first version calibrated on
-the Firefox references (``bench/reports/``). Repair prompts quote issue details, so a
-rule change naturally gives repair rounds new cache keys."""
+the Firefox references (``bench/reports/``); ``qa-v3`` adds ``ftl.id.added`` (a missing
+``id =`` is put back, with a warning, instead of costing a repair request). Repair
+prompts quote issue details, so a rule change naturally gives repair rounds new cache
+keys."""
 
 
 class Severity(StrEnum):

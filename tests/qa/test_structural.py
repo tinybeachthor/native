@@ -89,6 +89,45 @@ def test_parse_reports_fluent_error():
     assert "E0003" in detail
 
 
+MARKUP = 'usage-left = <span data-l10n-name="usage">{ $used } GB</span> of { $max } GB left\n'
+
+
+def test_missing_id_is_added_and_reported_as_a_warning():
+    text = '<span data-l10n-name="usage">{ $used } GB</span> z { $max } GB k dispozícii'
+    result = validate_text(unit(MARKUP), "sk-SK", text)
+    assert [(i.rule_id, i.severity) for i in result.issues] == [("ftl.id.added", Severity.WARNING)]
+    assert result.ftl is not None and result.ftl.startswith("usage-left = ")
+    assert result.errors == ()
+
+
+def test_missing_id_is_added_before_attributes_and_to_selects():
+    source = "restart = Yes, restart { -brand-short-name }\n    .accesskey = Y\n"
+    result = validate_text(
+        unit(source), "es-ES", "Sí, reiniciar { -brand-short-name }\n    .accesskey = S"
+    )
+    assert [i.rule_id for i in result.issues] == ["ftl.id.added"]
+    assert result.ftl.startswith("restart = Sí, reiniciar")
+    select = "lost = { $n ->\n    [one] Lost { $n } packet\n   *[other] Lost { $n } packets\n}\n"
+    text = "{ $n ->\n    [one] Perdido { $n } paquete\n   *[other] Perdidos { $n } paquetes\n}"
+    assert [i.rule_id for i in validate_text(unit(select), "es-ES", text).issues] == [
+        "ftl.id.added"
+    ]
+
+
+def test_missing_id_is_not_added_when_the_shape_is_wrong():
+    # Attributes without an ID would otherwise read as a value containing ".label = x".
+    source = "menu =\n    .label = Open\n    .accesskey = O\n"
+    assert rule_ids(source, ".label = Abrir\n.accesskey = A") == ["ftl.parse"]
+    # A value where the source has attributes only, and where the attributes differ.
+    assert rule_ids(source, "Abrir") == ["ftl.parse"]
+    two = "two = Open\n    .accesskey = O\n"
+    assert rule_ids(two, "Abrir\n    .label = x") == ["ftl.parse"]
+
+
+def test_missing_id_is_not_added_to_broken_fluent():
+    assert rule_ids(MARKUP, "{ $used GB") == ["ftl.parse"]
+
+
 def test_id():
     assert issues("newtab-welcome", "newtab-welcom = Vitajte\n") == [
         ("ftl.id", "the entry ID is 'newtab-welcom'; it must be 'newtab-welcome'")

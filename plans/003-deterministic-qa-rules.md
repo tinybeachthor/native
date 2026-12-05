@@ -206,6 +206,18 @@ the same references, so this is a fit, not a held-out result.
   of the 800 seeded plural errors. The other 18 that get through drop a Slovak `few`
   from a select that shows no number, and in all 18 `few` and `other` read the same.
 
+### `qa-v3`: put a missing `id =` back (2026-12-04)
+
+In all four dev runs the only first-try failure (17 of 1200 entries, always every
+locale of one message) was the model returning the value of a one-line message without
+`id =`. `validate_text` now tries `<id> = <text>` when the text does not parse, and
+accepts it only if the parser reads one entry with the source's shape: the same ID, a
+value exactly when the source has one, and the same attributes. Attributes without an
+ID (`.label = x`) therefore still fail. The fix is reported as the warning
+`ftl.id.added` (applied while parsing, like `ftl.parse`; not part of the calibration
+tables), so it is visible but does not cost a repair request. The references
+are unchanged: `calibration-qa-v3.md` equals v2.
+
 ## Steps
 
 1. ✅ Issue model + rule registry + runner; structural rules (A) with fixtures.

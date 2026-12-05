@@ -65,7 +65,8 @@ making design changes.
   floats, not `Decimal`, which picks the wrong category); stubs unknown references.
 - `src/native/qa/` — `model.py` (`Issue`, `Severity`, `Rule`, registry, `QA_VERSION`),
   `structural.py` (family A rules; each yields repair-ready detail strings),
-  `validate.py` (`validate_text` parses model output, `validate_unit` runs the rules).
+  `validate.py` (`validate_text` parses model output and puts back a missing `id =`
+  with the warning `ftl.id.added`; `validate_unit` runs the rules).
   Fixture tests in `tests/qa/`; `tests/fixtures/ftl/sk-browser.ftl` must stay clean.
 - `src/native/prompts/repair.py` — repair prompt (`repair-v1`): original prompt for the
   failing locales + previous output + error list; same system prompt.

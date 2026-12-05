@@ -121,6 +121,24 @@ def test_concurrent_run_matches_sequential():
     assert concurrent.report() == sequential.report()
 
 
+def test_missing_id_is_added_without_a_repair_request():
+    def respond(payload):
+        out = echo_source(payload)
+        if "`newtab-welcome`" not in payload["user"]:
+            return out
+        return {code: text.split(" = ", 1)[1] for code, text in out.items()}
+
+    result, fake = run(respond)
+    u = unit(result, "newtab-welcome")
+    assert len(fake.calls) == len(UNITS)
+    assert calls_for(fake, "newtab-welcome", repair=True) == []
+    for locale in ECHO_LOCALES:
+        r = u.locales[locale]
+        assert (r.status, r.attempts, r.round) == (Status.WARNINGS, 1, 0)
+        assert [i.rule_id for i in r.issues] == ["ftl.id.added"]
+        assert r.ftl.startswith("newtab-welcome = ")
+
+
 def test_wrong_id_is_repaired():
     def wrong_id_once(payload):
         out = echo_source(payload)
@@ -296,7 +314,7 @@ def test_usage_sums_uncached_calls():
 def test_report_is_json_serialisable():
     result, _ = run(slovak, locales=TARGET_LOCALES)
     report = json.loads(json.dumps(result.report()))
-    assert report["qa_version"] == "qa-v2"
+    assert report["qa_version"] == "qa-v3"
     assert report["summary"]["es-ES"] == {"ok": len(UNITS), "warnings": 0, "needs_review": 0}
     sk = report["summary"]["sk-SK"]
     assert sum(sk.values()) == len(UNITS) and sk["needs_review"] > 0

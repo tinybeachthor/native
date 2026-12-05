@@ -1,21 +1,21 @@
 # firefox-dev — haiku-low
 
-Firefox source `3cffe8b4bd`, targets `c54b762f98`; QA `qa-v2`.
+Firefox source `3cffe8b4bd`, targets `c54b762f98`; QA `qa-v3`.
 
 - Arm: claude-haiku-5-5, effort low, prompt translate-v4
 - Sample: 2 (an independent draw)
-- Requests: 303
+- Requests: 300
 - Units without a response: 0
-- Cost of all requests when first made: $0.1284
+- Cost of all requests when first made: $0.1274
 
 ## Scores
 
 | Locale | Entries | chrF++ | QA pass, first try | QA pass, after repair |
 |---|---|---|---|---|
-| en-GB | 300 | 99.1 | 297 (99.0%) | 300 (100.0%) |
-| es-ES | 300 | 81.2 | 297 (99.0%) | 300 (100.0%) |
-| es-MX | 300 | 80.3 | 297 (99.0%) | 300 (100.0%) |
-| sk-SK | 300 | 70.4 | 297 (99.0%) | 300 (100.0%) |
+| en-GB | 300 | 99.1 | 300 (100.0%) | 300 (100.0%) |
+| es-ES | 300 | 81.2 | 300 (100.0%) | 300 (100.0%) |
+| es-MX | 300 | 80.3 | 300 (100.0%) | 300 (100.0%) |
+| sk-SK | 300 | 70.4 | 300 (100.0%) | 300 (100.0%) |
 
 ## chrF++ by stratum
 
@@ -32,4 +32,6 @@ Firefox source `3cffe8b4bd`, targets `c54b762f98`; QA `qa-v2`.
 
 ## Issues left
 
-None.
+| Rule | en-GB | es-ES | es-MX | sk-SK |
+|---|---|---|---|---|
+| `ftl.id.added` | 3 | 3 | 3 | 3 |
