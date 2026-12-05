@@ -1,6 +1,6 @@
 # 001 — Prototype architecture
 
-Status: in progress (M0, M1 done) · Date: 2026-11-27
+Status: in progress (M0–M2 done, M3 started) · Date: 2026-11-27
 
 ## Goal
 
@@ -171,9 +171,17 @@ plans/
    context (and so are part of the message cache key). Refusal fallback
    (`fallbacks: "default"`) is sent only for models that support it (not the
    Haiku 5.5 default); the served model is recorded in the cache.
-3. **M2 — Structural QA**: plan 003 structural rules + repair loop.
+3. **M2 — Structural QA** ✅: plan 003 structural rules (20 rules, `qa-v1`), rendering
+   with sample arguments per plural category (`fluent.runtime`), repair loop
+   (`repair-v1`, up to 2 rounds), per-run QA report, and `native check` for existing
+   translations. The cached v3 fixture output passes every rule (one warning: the
+   uninflected Slovak brand); the v1 responses fail on translated `.gender` values and
+   missing Slovak case forms, as intended. Calibration against Firefox references
+   waits for the corpus loader in M3.
 4. **M3 — Benchmark v0**: Firefox subset + challenge set loaders, chrF/COMET/QA-pass
-   metrics, stability metric (plan 002).
+   metrics, stability metric (plan 002). Done so far: pinned corpus, rule calibration
+   (`qa-v2`), seeded errors, dev/test split, chrF++, source-copy baseline, runner,
+   first Haiku dev run (plan 002). Open: arm comparison, stability, COMET, challenge set, Tier 2, time-split.
 5. **M4 — Locale + linguistic QA**: locale conventions, LanguageTool/Hunspell,
    similarity and cross-locale checks.
 6. **M5 — Termbase**: enforcement, DNT, Fluent term generation (plan 004).
@@ -186,8 +194,8 @@ are visible.
 
 ## Open questions
 
-- Formal vs informal address per locale (Firefox uses informal `tú` for es-ES/es-MX;
-  Slovak convention to be confirmed from the corpus) — make it a per-locale setting.
-- en-GB spelling convention (`-ise` vs Oxford `-ize`) — derive from the Firefox en-GB
-  corpus, keep configurable.
+- ~~Address form in es-ES~~: formal `usted`, like Firefox (decided 2026-11-29, prompt
+  v4). This plan first claimed Firefox uses `tú` in both Spanish locales; the corpus
+  says only es-MX does (plan 002, findings).
+- ~~Slovak address form~~: formal `vy`, confirmed. ~~en-GB spelling~~: `-ise`, confirmed.
 - Budget for benchmark runs (cost per full run must be measured in M3 before scaling up).

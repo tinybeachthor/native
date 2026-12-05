@@ -61,7 +61,11 @@ class SelectInfo:
     depth: int
     """Nesting depth: 0 for a top-level select, 1 for a select inside a variant, …"""
     variable: str | None = None
-    """For plural selects, the variable being selected on."""
+    """Variable the selector reads: ``count`` for ``$count`` and ``NUMBER($count, …)``."""
+    shows_variable: bool = False
+    """Some variant displays ``variable``, so its wording must agree with the number."""
+    decimals: bool = False
+    """Selector is ``NUMBER()`` with fraction-digit options, so it can see decimals."""
 
 
 @dataclass(frozen=True)
@@ -126,6 +130,26 @@ def _normalise_tag(match: re.Match[str]) -> str:
     return f"<{name.lower()}{attr}{' /' if self_closing else ''}>"
 
 
+# Firefox strings also contain text that only looks like a tag, such as "<anonymous>" or
+# "<no label>", which translators rightly translate.
+_HTML_ELEMENTS = frozenset(
+    """a abbr b bdi bdo br button cite code dd del details dfn div dl dt em h1 h2 h3 h4 h5 h6
+    hr i img input ins kbd label li mark ol option p pre q s samp select small span strong
+    sub summary sup table tbody td th thead time tr u ul var wbr""".split()  # noqa: SIM905
+)
+
+
+def _is_markup(match: re.Match[str]) -> bool:
+    name = match.group(2).lower()
+    # Custom elements contain a dash; a data-l10n-name marks any element as markup.
+    return name in _HTML_ELEMENTS or "-" in name or bool(_L10N_NAME_RE.search(match.group(3) or ""))
+
+
+def markup_tags(text: str) -> list[str]:
+    """Normalised inline markup tags in ``text``, in order."""
+    return [_normalise_tag(m) for m in _TAG_RE.finditer(text) if _is_markup(m)]
+
+
 def _variant_key(key: ast.Identifier | ast.NumberLiteral) -> str:
     return key.name if isinstance(key, ast.Identifier) else key.value
 
@@ -151,7 +175,7 @@ class _Collector:
             return
         for element in pattern.elements:
             if isinstance(element, ast.TextElement):
-                self.markup.extend(_normalise_tag(m) for m in _TAG_RE.finditer(element.value))
+                self.markup.extend(markup_tags(element.value))
             else:
                 self.expression(element.expression, path, depth)
 
@@ -205,19 +229,21 @@ class _Collector:
         selector = expr.selector
         variable: str | None = None
         number_like = False
+        decimals = False
 
         if isinstance(selector, ast.VariableReference):
             variable = selector.id.name
             number_like = True
             self._add_variable(variable, selector=True)
         elif isinstance(selector, ast.FunctionReference):
-            if selector.id.name == "NUMBER" and selector.arguments.positional:
-                first = selector.arguments.positional[0]
-                if isinstance(first, ast.VariableReference):
-                    variable = first.id.name
-                    number_like = True
-                    self._add_variable(variable, function="NUMBER", selector=True)
-            if not number_like:
+            positional = selector.arguments.positional
+            first = positional[0] if positional else None
+            if selector.id.name == "NUMBER" and isinstance(first, ast.VariableReference):
+                variable = first.id.name
+                number_like = True
+                decimals = _shows_fraction_digits(selector.arguments)
+                self._add_variable(variable, function="NUMBER", selector=True)
+            else:
                 self.expression(selector, path, depth)
         else:
             self.expression(selector, path, depth)
@@ -241,11 +267,45 @@ class _Collector:
                 keys=keys,
                 default=default,
                 depth=depth,
-                variable=variable if kind is SelectKind.PLURAL else None,
+                variable=variable,
+                shows_variable=any(_displays(v.value, variable) for v in expr.variants),
+                decimals=decimals,
             )
         )
         for variant in expr.variants:
             self.pattern(variant.value, path, depth + 1)
+
+
+def _displays(pattern: ast.Pattern, variable: str | None) -> bool:
+    """Whether ``pattern`` can show ``variable``, directly or formatted."""
+
+    def shows(expr: ast.Expression) -> bool:
+        match expr:
+            case ast.Placeable():
+                return shows(expr.expression)
+            case ast.VariableReference():
+                return expr.id.name == variable
+            case ast.FunctionReference():
+                return any(shows(arg) for arg in expr.arguments.positional)
+            case ast.SelectExpression():
+                return any(_displays(v.value, variable) for v in expr.variants)
+        return False
+
+    return any(shows(e.expression) for e in pattern.elements if isinstance(e, ast.Placeable))
+
+
+_FRACTION_OPTIONS = ("minimumFractionDigits", "maximumFractionDigits")
+
+
+def _shows_fraction_digits(args: ast.CallArguments) -> bool:
+    for arg in args.named:
+        if (
+            arg.name.name in _FRACTION_OPTIONS
+            and isinstance(arg.value, ast.NumberLiteral)
+            and float(arg.value.value) > 0
+        ):
+            return True
+    return False
 
 
 def _literal_text(literal: ast.StringLiteral | ast.NumberLiteral) -> str:

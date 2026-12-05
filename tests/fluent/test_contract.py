@@ -134,3 +134,15 @@ def test_slovak_target_covers_required_categories(sk_contracts):
     (select,) = sk_contracts["downloads-remaining"].selects
     (plural,) = target_contract(sk_contracts["downloads-remaining"], "sk-SK").plurals
     assert set(plural.required) <= set(select.keys)
+
+
+def test_select_variable_for_every_variable_selector(browser_contracts):
+    (select,) = browser_contracts["shortcut-hint"].selects
+    assert (select.kind, select.variable) == (SelectKind.OTHER, "platform")
+
+
+def test_number_selector_with_fraction_digits(browser_contracts):
+    (select,) = browser_contracts["file-size"].selects
+    assert select.decimals
+    (select,) = browser_contracts["downloads-remaining"].selects
+    assert not select.decimals

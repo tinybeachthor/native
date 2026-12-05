@@ -18,6 +18,7 @@ from native.fluent.parse import (
     UnitKind,
     parse_file,
     parse_resource,
+    plain_text,
     serialize_entry,
 )
 
@@ -36,6 +37,7 @@ __all__ = [
     "extract_contract",
     "parse_file",
     "parse_resource",
+    "plain_text",
     "serialize_entry",
     "target_contract",
 ]

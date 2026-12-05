@@ -32,6 +32,10 @@ _EXAMPLE_INTEGERS = (*range(0, 1001), 1_000_000, 2_000_000)
 _EXAMPLE_DECIMALS = ("0.5", "1.5", "2.5")
 _MAX_INTEGER_EXAMPLES = 6
 
+# Decimals with one to two visible fraction digits, as NUMBER(…, maximumFractionDigits: 1)
+# and friends render them.
+_DECIMALS = tuple(Decimal(f"{i}.{f}") for i in range(0, 101) for f in ("1", "5", "25"))
+
 
 @dataclass(frozen=True)
 class PluralCategories:
@@ -44,6 +48,8 @@ class PluralCategories:
     examples: tuple[tuple[str, tuple[str, ...]], ...] = ()
     """``(category, example numbers)`` in canonical order, e.g. ``("few", ("2", "3", "4"))``.
     A trailing ``"…"`` means more integers fall into the category."""
+    decimal: tuple[str, ...] = ()
+    """Categories reached by numbers with visible fraction digits (sk: ``many``)."""
 
     def describe(self) -> str:
         """One line for prompts: ``one = 1; few = 2, 3, 4; many = 0.5, 1.5, …``."""
@@ -82,6 +88,7 @@ def plural_categories(code: str) -> PluralCategories:
         required=_ordered(required),
         optional=_ordered(every - required),
         examples=tuple((cat, _examples(rule, cat)) for cat in _ordered(every)),
+        decimal=_ordered({rule(d) for d in _DECIMALS}),
     )
 
 

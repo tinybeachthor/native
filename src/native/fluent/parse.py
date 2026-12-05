@@ -87,6 +87,13 @@ def serialize_entry(entry: ast.Message | ast.Term) -> str:
     return _serializer.serialize_entry(bare)
 
 
+def plain_text(pattern: ast.Pattern | None) -> str | None:
+    """The stripped text of a pattern without placeables, else None (``masculine``)."""
+    if pattern is None or not all(isinstance(e, ast.TextElement) for e in pattern.elements):
+        return None
+    return "".join(e.value for e in pattern.elements).strip() or None
+
+
 def parse_resource(text: str) -> list[Unit]:
     """Parse FTL text into units. Raises :class:`FluentParseError` on any junk."""
     resource = _parser.parse(text)

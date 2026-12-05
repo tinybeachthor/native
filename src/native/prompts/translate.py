@@ -8,6 +8,8 @@ History (the cache keeps every response with its prompt version):
   configure ``term_cases`` (Slovak); stricter Slovak formality guidance.
 * ``translate-v3`` — example numbers for every plural category of every locale (from
   CLDR), and the plural rules also apply to plural selects the model adds itself.
+* ``translate-v4`` — es-ES addresses the user formally (usted), as the Firefox corpus
+  does; Slovak formality and en-GB ``-ise`` are confirmed, no longer marked "verify".
 
 Everything here must be a pure function of its inputs: the rendered text is part of the
 cache key, so a timestamp, set iteration order or random ID would break determinism.
@@ -23,7 +25,7 @@ from native.fluent import Contract, Unit, UnitKind, target_contract
 from native.locales import SOURCE_LOCALE, TARGET_LOCALES, get_locale
 from native.providers import Prompt
 
-VERSION = "translate-v3"
+VERSION = "translate-v4"
 
 _SYSTEM_HEAD = f"""\
 You are a professional software localiser translating user-interface strings written \
@@ -71,7 +73,7 @@ entries.
 """
 
 
-def _system_text() -> str:
+def system_text() -> str:
     parts = [_SYSTEM_HEAD, "Locale conventions:"]
     for code in TARGET_LOCALES:
         locale = get_locale(code)
@@ -188,7 +190,7 @@ def output_schema(locales: Sequence[str]) -> dict:
 def build_prompt(inp: TranslationInput) -> Prompt:
     return Prompt(
         version=VERSION,
-        system=_system_text(),
+        system=system_text(),
         user=render_user(inp),
         schema=output_schema(inp.locales),
     )

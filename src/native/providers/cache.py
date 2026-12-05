@@ -1,6 +1,7 @@
 """Content-addressed response cache — the source of the system's determinism.
 
-The key is ``sha256(provider name + canonical JSON of the request payload)``. A hit
+The key is ``sha256(provider name + canonical JSON of the request payload)``, plus a
+sample number for the extra draws of benchmark stability runs. A hit
 returns the stored response verbatim, so the same request yields the same translation
 forever, regardless of model sampling. Only successful responses are stored.
 """
@@ -36,11 +37,15 @@ def canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-def cache_key(provider_name: str, payload: dict[str, Any]) -> str:
+def cache_key(provider_name: str, payload: dict[str, Any], sample: int = 1) -> str:
+    """``sample`` > 1 names another independent draw for the same request (benchmark
+    stability runs); sample 1 is the normal key."""
     digest = hashlib.sha256()
     digest.update(provider_name.encode())
     digest.update(b"\0")
     digest.update(canonical_json(payload).encode())
+    if sample != 1:
+        digest.update(f"\0sample={sample}".encode())
     return digest.hexdigest()
 
 
@@ -100,22 +105,28 @@ class ResponseCache:
 class CachedProvider:
     """Wraps a provider; every call goes through the cache."""
 
-    def __init__(self, provider: Provider, cache: ResponseCache, *, offline: bool = False):
+    def __init__(
+        self, provider: Provider, cache: ResponseCache, *, offline: bool = False, sample: int = 1
+    ):
+        if sample < 1:
+            raise ValueError("sample must be at least 1")
         self.provider = provider
         self.cache = cache
         self.offline = offline
         """When True, a cache miss raises instead of calling the provider."""
+        self.sample = sample
+        """Which independent draw to read and store; 1 is the normal cache entry."""
 
     @property
     def name(self) -> str:
         return self.provider.name
 
     def key(self, prompt: Prompt) -> str:
-        return cache_key(self.provider.name, self.provider.payload(prompt))
+        return cache_key(self.provider.name, self.provider.payload(prompt), self.sample)
 
     def complete(self, prompt: Prompt) -> ProviderResult:
         payload = self.provider.payload(prompt)
-        key = cache_key(self.provider.name, payload)
+        key = cache_key(self.provider.name, payload, self.sample)
         hit = self.cache.get(key)
         if hit is not None:
             return hit

@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import anthropic
 import pytest
 
 from native.providers import Prompt, ProviderError
@@ -117,3 +118,30 @@ def test_truncation_raises():
     provider = ClaudeProvider(client=client)
     with pytest.raises(ProviderError, match="max_tokens"):
         provider.execute(provider.payload(PROMPT))
+
+
+def test_workers_share_one_client(monkeypatch):
+    """Several clients would each refresh the same single-use login token."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    created = []
+
+    def slow_client():
+        time.sleep(0.02)
+        created.append(object())
+        return created[-1]
+
+    monkeypatch.setattr(anthropic, "Anthropic", slow_client)
+    provider = ClaudeProvider()
+    barrier = threading.Barrier(8)
+
+    def get(_):
+        barrier.wait()
+        return provider.client
+
+    with ThreadPoolExecutor(8) as pool:
+        clients = list(pool.map(get, range(8)))
+    assert len(created) == 1
+    assert all(c is created[0] for c in clients)

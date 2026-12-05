@@ -24,6 +24,23 @@ def test_key_ignores_dict_order_but_not_content():
     assert cache_key("p", {"a": 1}) != cache_key("q", {"a": 1})
 
 
+def test_sample_one_is_the_normal_key():
+    assert cache_key("p", {"a": 1}, 1) == cache_key("p", {"a": 1})
+    assert cache_key("p", {"a": 1}, 2) != cache_key("p", {"a": 1})
+    assert cache_key("p", {"a": 1}, 2) != cache_key("p", {"a": 1}, 3)
+
+
+def test_samples_are_separate_draws():
+    fake = FakeProvider()
+    cache = ResponseCache()
+    CachedProvider(fake, cache).complete(prompt())
+    second = CachedProvider(fake, cache, sample=2).complete(prompt())
+    again = CachedProvider(fake, cache, sample=2).complete(prompt())
+    assert len(fake.calls) == 2
+    assert not second.cached
+    assert again.cached
+
+
 def test_same_prompt_calls_provider_once():
     fake = FakeProvider()
     provider = CachedProvider(fake, ResponseCache())
