@@ -255,6 +255,27 @@ def _best(locale: str, candidates: list[_Candidate]) -> LocaleResult:
     )
 
 
+def translation_input(
+    unit: Unit,
+    locales: tuple[str, ...],
+    term_defs: Mapping[str, Mapping[str, Unit]],
+    attr_values: Mapping[str, Mapping[str, tuple[str, ...]]],
+) -> TranslationInput:
+    """Everything a unit's first-round prompt is built from.
+
+    Shared with the benchmark's perturbation analysis (``bench/perturb.py``), which must
+    build exactly the prompts the pipeline sends.
+    """
+    contract = extract_contract(unit)
+    referenced = sorted({t.id for t in contract.terms})
+    term_context = {
+        code: [term_defs[code][tid].source for tid in referenced if tid in term_defs.get(code, {})]
+        for code in locales
+    }
+    allowed = attr_values.get(unit.id, {}) if unit.kind is UnitKind.TERM else {}
+    return TranslationInput(unit, contract, locales, term_context, allowed)
+
+
 def _translate_unit(
     provider: CachedProvider,
     unit: Unit,
@@ -263,14 +284,8 @@ def _translate_unit(
     attr_values: dict[str, dict[str, tuple[str, ...]]],
     repair_rounds: int,
 ) -> UnitResult:
-    contract = extract_contract(unit)
-    referenced = sorted({t.id for t in contract.terms})
-    term_context = {
-        code: [term_defs[code][tid].source for tid in referenced if tid in term_defs.get(code, {})]
-        for code in locales
-    }
-    allowed = attr_values.get(unit.id, {}) if unit.kind is UnitKind.TERM else {}
-    inp = TranslationInput(unit, contract, locales, term_context, allowed)
+    inp = translation_input(unit, locales, term_defs, attr_values)
+    allowed = inp.term_attribute_values
     requests = _Requests(provider)
 
     def finish(**kwargs: Any) -> UnitResult:

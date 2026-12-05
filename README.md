@@ -76,6 +76,7 @@ Plans:
 | 002 | [Benchmark and translation corpus](plans/002-benchmark-and-corpus.md) |
 | 003 | [Deterministic QA rules and repair loop](plans/003-deterministic-qa-rules.md) |
 | 004 | [Termbase, DNT list and learning](plans/004-termbase-and-learning.md) |
+| 005 | [Deterministic translation model: research survey](plans/005-deterministic-translation-model-research.md) |
 
 ## Benchmark at a glance
 
@@ -138,4 +139,24 @@ uv run native bench run --suite firefox-dev --arm haiku-low --sample 2
 
 ```bash
 uv run native bench stability --suite firefox-dev --arm haiku-low --samples 3
+```
+
+To see how stable translations are under edits to the *input* (plan 005), count which
+edits change which requests' cache keys. Nothing is sent to the model:
+
+```bash
+uv run native bench blast --ftl tests/fixtures/ftl/browser.ftl
+```
+
+```bash
+uv run native bench blast --suite firefox-dev
+```
+
+Then measure whether a neutral edit moves answers beyond run-to-run noise. This asks the
+requests the edit changes three ways (unchanged, unchanged again, perturbed), so it
+costs money; it shows the estimate and asks first, and requests already in the cache
+are free:
+
+```bash
+uv run native bench perturb --probe bug-ref --estimate
 ```

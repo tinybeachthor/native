@@ -7,6 +7,7 @@ from pathlib import Path
 
 from native.bench.calibrate import MAX_RATE, RuleStats, rejected
 from native.bench.fetch import ROOT, firefox_checkouts
+from native.bench.perturb import Blast, ProbeLocale, ProbePlan, wilson
 from native.bench.run import LocaleScore
 from native.bench.seeded import RecallStats
 from native.bench.split import STRATA
@@ -164,6 +165,112 @@ def stability_report(
                     "Range",
                     "QA pass after repair, per sample",
                     "Pass/fail changes",
+                ],
+                rows,
+            ),
+        ]
+    )
+
+
+def blast_report(
+    title: str,
+    source: str | None,
+    blasts: Sequence[Blast],
+    fanout: Sequence[tuple[str, int]],
+    messages: int,
+    details: dict[str, object],
+) -> str:
+    """``source`` describes where the requests come from; None means the Firefox corpus."""
+    rows = [
+        (
+            f"`{b.name}`",
+            b.detail,
+            b.edited if b.applicable else "-",
+            f"{len(b.rekeyed)} of {b.units}" if b.applicable else "-",
+            f"{b.share:.1%}" if b.applicable else "-",
+        )
+        for b in blasts
+    ]
+    terms = [(f"`{t}`", n, f"{n / messages:.1%}") for t, n in fanout[:10]] if messages else []
+    term_part = (
+        ["## Terms by number of messages that reference them\n",
+         "Editing a term's definition re-keys every message that references it.\n",
+         _table(["Term", "Messages", "Share"], terms)]
+        if terms
+        else []
+    )  # fmt: skip
+    return "\n".join(
+        [
+            f"# {title}\n",
+            f"{source or _corpus_line()}.\n",
+            *(f"- {k}: {v}" for k, v in details.items()),
+            "",
+            "Each message is translated in its own request, so its translation is replayed"
+            " from the cache unless the request changes. A request is *re-keyed* when an edit"
+            " changes its cache key: the cache then has no answer, the model is asked again,"
+            " and the new answer is a fresh draw (`native bench stability` measures how far"
+            " fresh draws of one unchanged request already differ). Nothing here calls the"
+            " model.\n",
+            "In a run that translates terms too, a message's prompt contains its terms'"
+            " *translations*, which are unknown without calling the model. A term's"
+            " translation is assumed to change whenever the term's own request does, so"
+            " re-keyed counts that go through a term are upper bounds.\n",
+            "## Edits and the requests they re-key\n",
+            _table(["Edit", "What changed", "Edited", "Re-keyed", "Share of requests"], rows),
+            *term_part,
+        ]
+    )
+
+
+def _identical(r: LocaleStability) -> str:
+    low, high = wilson(r.identical, r.entries)
+    return f"{r.identical} ({r.identical / r.entries:.0%}; {low:.0%} to {high:.0%})"
+
+
+def perturb_report(
+    suite: str,
+    arm: str,
+    plan: ProbePlan,
+    results: Sequence[ProbeLocale],
+    details: dict[str, object],
+) -> str:
+    rows = [
+        (
+            r.locale,
+            r.entries,
+            _identical(r.control),
+            _identical(r.perturbed),
+            f"{r.control.pairwise_chrf:.1f} / {r.perturbed.pairwise_chrf:.1f}",
+            f"{r.control.status_changes} / {r.perturbed.status_changes}",
+            "separate" if r.separated else "overlap",
+        )
+        for r in results
+    ]
+    return "\n".join(
+        [
+            f"# {suite} — {arm}, perturbation `{plan.probe}`\n",
+            f"{_corpus_line()}; QA `{QA_VERSION}`.\n",
+            f"- Edit: {plan.detail}",
+            f"- Requests changed: {len(plan.entries)} of {plan.total}",
+            *(f"- {k}: {v}" for k, v in details.items()),
+            "",
+            "Only the requests the edit changes are compared; the others replay from the cache"
+            " identically. *Unchanged request, new draw* asks the same requests again as an"
+            " independent draw: that is the model's own run-to-run noise, the control."
+            " *Perturbed request* asks the edited requests. Both are compared with draw 1 of"
+            " the unchanged requests. *Identical* is the share of entries whose final FTL is"
+            " byte-identical between the two answers, with its 95% Wilson interval. A probe"
+            " matters only to the extent that its row is lower than the control's; one draw"
+            " per arm, so small differences are noise.\n",
+            _table(
+                [
+                    "Locale",
+                    "Entries",
+                    "Identical, unchanged request (control)",
+                    "Identical, perturbed request",
+                    "chrF++ between answers, control / perturbed",
+                    "QA pass/fail changes, control / perturbed",
+                    "Intervals",
                 ],
                 rows,
             ),
