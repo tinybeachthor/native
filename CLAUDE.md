@@ -55,7 +55,8 @@ making design changes.
   come from CLDR via Babel (required = reached by integers 0–1000, rest optional).
 - `src/native/providers/` — `Provider` protocol (`payload()` builds the exact request,
   `execute()` sends it), `ClaudeProvider`, and `CachedProvider` + `ResponseCache`
-  (SQLite; key = sha256 of provider name + canonical payload JSON).
+  (SQLite; key = sha256 of provider name + canonical payload JSON, + sample number
+  for extra benchmark draws).
 - `src/native/prompts/translate.py` — prompt template (`VERSION`, history in the module
   docstring); pure function of its inputs.
   The system prompt must stay identical across messages (server-side prompt caching).
@@ -77,6 +78,7 @@ making design changes.
   (source/human pairs by file + ID), `calibrate.py` (firing rate per applicable
   reference), `seeded.py` (damaged references → rule recall), `split.py` (frozen ID
   lists in `bench/datasets/`), `score.py` (chrF++ on rendered text), `run.py`,
+  `stability.py` (independent samples compared; `--sample N` salts the cache key),
   `report.py` (Markdown in `bench/reports/`, committed), `cli.py`. After changing a
   rule, bump `QA_VERSION` and run `native bench calibrate`; check both tables.
 - `src/native/cli.py` — `native` CLI (Typer).
@@ -99,5 +101,7 @@ uv run native bench fetch                             # corpus, ~35 MB, once
 uv run native bench calibrate                         # rules vs. human references, free
 uv run native bench run --suite firefox-dev --arm haiku-low --estimate   # no API call
 uv run native bench run --suite firefox-dev --arm haiku-low              # asks, costs money
+uv run native bench run --suite firefox-dev --arm haiku-low --sample 2   # another draw, costs money
+uv run native bench stability --suite firefox-dev --arm haiku-low --samples 3  # cache only, free
 ```
 

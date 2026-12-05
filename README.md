@@ -43,7 +43,9 @@ An LLM-backed translation service for UI strings that treats the model as a
 - **M3** started: Firefox corpus (13k entries × 4 locales), rules calibrated on the
   human translations, seeded errors, dev/test split, chrF++ and a benchmark runner.
   First dev run (Haiku 5.5, low effort, 300 messages, $0.125): chrF++ 81 es-ES,
-  80 es-MX, 69 sk-SK; all pass QA after repair. See [`bench/reports/`](bench/reports/).
+  80 es-MX, 69 sk-SK; all pass QA after repair. Uncached draws differ in over half
+  the non-English entries, and a single run's chrF++ moves by up to 1.2 points; effort
+  medium isn't measurably better. See [`bench/reports/`](bench/reports/) and plan 002.
 
 ```bash
 uv run native inspect tests/fixtures/ftl/browser.ftl -l sk-SK
@@ -125,3 +127,15 @@ uv run native bench run --suite firefox-dev --arm haiku-low --estimate
 ```
 
 Without `--estimate`, a paid arm shows the estimate and asks before it spends anything.
+
+To measure run-to-run stability, run extra samples of an arm (each is an independent
+draw with its own cache entries, and costs as much as the first), then compare them
+from the cache:
+
+```bash
+uv run native bench run --suite firefox-dev --arm haiku-low --sample 2
+```
+
+```bash
+uv run native bench stability --suite firefox-dev --arm haiku-low --samples 3
+```

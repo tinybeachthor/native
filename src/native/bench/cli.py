@@ -14,11 +14,13 @@ app = typer.Typer(help="Benchmark: corpus, rule calibration and scored runs.")
 ARMS = {"haiku-low": ("claude-haiku-5-5", "low"), "haiku-medium": ("claude-haiku-5-5", "medium")}
 SOURCE_COPY = "source-copy"
 
-# Measured on the 15 cached translate-v3 calls at effort low: output tokens include
-# thinking, so they are far more than the visible text. A rough guide, not a quote.
+# Measured on firefox-dev, translate-v4 (low: 900 requests, medium: 300). Output tokens
+# per first-round request include thinking, which is most of them (the visible answer
+# is about 290). A rough guide, not a quote.
 _CHARS_PER_INPUT_TOKEN = 2.35
-_OUTPUT_TOKENS_PER_CHAR = 1 / 0.76
-_REPAIR_MARGIN = 1.3
+_OUTPUT_TOKENS_PER_REQUEST = {"low": 743, "medium": 941}
+_REPAIR_MARGIN = 1.1
+DEFAULT_CACHE = Path(".cache/native.sqlite")
 
 
 def _corpus():
@@ -29,6 +31,16 @@ def _corpus():
     except FileNotFoundError as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(code=1) from err
+
+
+def _split_name(suite: str) -> str:
+    from native.bench.split import SIZES
+
+    prefix, _, name = suite.partition("-")
+    if prefix != "firefox" or name not in SIZES:
+        typer.echo(f"Unknown suite {suite!r}", err=True)
+        raise typer.Exit(code=2)
+    return name
 
 
 @app.command()
@@ -78,10 +90,11 @@ def calibrate() -> None:
 def run(
     suite: Annotated[str, typer.Option(help="firefox-dev | firefox-test")] = "firefox-dev",
     arm: Annotated[str, typer.Option(help=f"{SOURCE_COPY} | {' | '.join(ARMS)}")] = SOURCE_COPY,
-    cache: Annotated[Path, typer.Option(help="SQLite response cache.")] = Path(
-        ".cache/native.sqlite"
-    ),
+    cache: Annotated[Path, typer.Option(help="SQLite response cache.")] = DEFAULT_CACHE,
     offline: Annotated[bool, typer.Option(help="Only use cached responses.")] = False,
+    sample: Annotated[
+        int, typer.Option(min=1, help="Independent draw to run; 1 is the normal run.")
+    ] = 1,
     estimate: Annotated[bool, typer.Option(help="Print the cost estimate and stop.")] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Don't ask before spending.")] = False,
     concurrency: Annotated[int, typer.Option(min=1, max=16)] = 4,
@@ -89,14 +102,14 @@ def run(
     """Translate and score a suite. Paid arms show an estimate and ask first."""
     from native.bench import report
     from native.bench import run as bench
-    from native.bench.split import SIZES, load_split
+    from native.bench.split import load_split
 
-    prefix, _, name = suite.partition("-")
-    if prefix != "firefox" or name not in SIZES:
-        typer.echo(f"Unknown suite {suite!r}", err=True)
-        raise typer.Exit(code=2)
+    name = _split_name(suite)
     if arm != SOURCE_COPY and arm not in ARMS:
         typer.echo(f"Unknown arm {arm!r}", err=True)
+        raise typer.Exit(code=2)
+    if arm == SOURCE_COPY and sample != 1:
+        typer.echo("The source-copy arm has only one sample", err=True)
         raise typer.Exit(code=2)
 
     corpus = _corpus()
@@ -117,19 +130,22 @@ def run(
             "cache_read_input_tokens": round(
                 sizes["requests"] * sizes["system"] / _CHARS_PER_INPUT_TOKEN
             ),
-            "output_tokens": round(sizes["output"] * _OUTPUT_TOKENS_PER_CHAR),
+            "output_tokens": sizes["requests"] * _OUTPUT_TOKENS_PER_REQUEST[effort],
         }
         dollars = bench.cost(usage, model) * _REPAIR_MARGIN
         typer.echo(
-            f"{suite} on {model} ({effort}): {sizes['requests']} requests plus repairs, "
-            f"roughly ${dollars:.2f} (calibrated at effort low; cached requests are free)"
+            f"{suite} on {model} ({effort}), sample {sample}: {sizes['requests']} requests "
+            f"plus repairs, roughly ${dollars:.2f} (cached requests are free)"
         )
         if estimate:
             raise typer.Exit()
         if not (offline or yes):
             typer.confirm("Run it?", abort=True)
         provider = CachedProvider(
-            ClaudeProvider(model=model, effort=effort), ResponseCache(cache), offline=offline
+            ClaudeProvider(model=model, effort=effort),
+            ResponseCache(cache),
+            offline=offline,
+            sample=sample,
         )
         try:
             result = bench.translate(
@@ -141,15 +157,72 @@ def run(
         scores = [bench.score_run(corpus, entries, result, c) for c in TARGET_LOCALES]
         details = {
             "Arm": f"{model}, effort {effort}, prompt {VERSION}",
+            **({"Sample": f"{sample} (an independent draw)"} if sample > 1 else {}),
             "Requests": sum(u.requests for u in result.units),
             "Units without a response": sum(u.error is not None for u in result.units),
             "Cost of all requests when first made": f"${bench.cost(result.total_usage, model):.4f}",
         }
 
-    path = report.write(f"{suite}-{arm}", report.run_report(suite, arm, scores, details))
+    report_name = f"{suite}-{arm}" + (f"-s{sample}" if sample > 1 else "")
+    path = report.write(report_name, report.run_report(suite, arm, scores, details))
     for s in scores:
         typer.echo(
             f"{s.locale}: chrF++ {s.chrf:.1f}, QA pass {s.accepted}/{s.entries} "
             f"({s.first_pass} first try)"
+        )
+    typer.echo(f"wrote {path}")
+
+
+@app.command()
+def stability(
+    suite: Annotated[str, typer.Option(help="firefox-dev | firefox-test")] = "firefox-dev",
+    arm: Annotated[str, typer.Option(help=" | ".join(ARMS))] = "haiku-low",
+    samples: Annotated[int, typer.Option(min=2, help="Compare samples 1 to N.")] = 3,
+    cache: Annotated[Path, typer.Option(help="SQLite response cache.")] = DEFAULT_CACHE,
+) -> None:
+    """Compare independent samples of an arm, from the cache only (free).
+
+    Run each sample first with ``native bench run --sample N``.
+    """
+    from native.bench import report
+    from native.bench import run as bench
+    from native.bench.split import load_split
+    from native.bench.stability import compare
+    from native.prompts.translate import VERSION
+    from native.providers import CachedProvider, ResponseCache
+    from native.providers.claude import ClaudeProvider
+
+    name = _split_name(suite)
+    if arm not in ARMS:
+        typer.echo(f"Unknown arm {arm!r}", err=True)
+        raise typer.Exit(code=2)
+    model, effort = ARMS[arm]
+    corpus = _corpus()
+    entries = load_split(corpus, name)
+    store = ResponseCache(cache)
+    runs = []
+    for n in range(1, samples + 1):
+        provider = CachedProvider(
+            ClaudeProvider(model=model, effort=effort), store, offline=True, sample=n
+        )
+        result = bench.translate(corpus, entries, TARGET_LOCALES, provider)
+        if any(u.error is not None or u.repair_error is not None for u in result.units):
+            typer.echo(
+                f"Sample {n} is not complete in the cache; run "
+                f"`native bench run --suite {suite} --arm {arm} --sample {n}` first",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        runs.append(result)
+    results = [compare(corpus, entries, runs, c) for c in TARGET_LOCALES]
+    details = {"Arm": f"{model}, effort {effort}, prompt {VERSION}", "Samples": samples}
+    path = report.write(
+        f"{suite}-{arm}-stability", report.stability_report(suite, arm, results, details)
+    )
+    for r in results:
+        low, high = r.chrf_range
+        typer.echo(
+            f"{r.locale}: identical {r.identical}/{r.entries}, chrF++ between samples "
+            f"{r.pairwise_chrf:.1f}, vs reference {low:.1f}-{high:.1f}"
         )
     typer.echo(f"wrote {path}")

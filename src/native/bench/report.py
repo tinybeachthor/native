@@ -10,6 +10,7 @@ from native.bench.fetch import ROOT, firefox_checkouts
 from native.bench.run import LocaleScore
 from native.bench.seeded import RecallStats
 from native.bench.split import STRATA
+from native.bench.stability import LocaleStability
 from native.qa import QA_VERSION
 
 REPORTS = ROOT / "bench" / "reports"
@@ -124,6 +125,48 @@ def run_report(
             _table(["Stratum", *codes], strata_rows),
             "## Issues left\n",
             errors_left,
+        ]
+    )
+
+
+def stability_report(
+    suite: str, arm: str, results: Sequence[LocaleStability], details: dict[str, object]
+) -> str:
+    samples = len(results[0].scores)
+    rows = []
+    for r in results:
+        low, high = r.chrf_range
+        rows.append((
+            r.locale,
+            r.entries,
+            f"{r.identical} ({r.identical / r.entries:.1%})",
+            f"{r.pairwise_chrf:.1f}",
+            " / ".join(f"{s.chrf:.1f}" for s in r.scores),
+            f"{high - low:.1f}",
+            " / ".join(str(s.accepted) for s in r.scores),
+            r.status_changes,
+        ))  # fmt: skip
+    return "\n".join(
+        [
+            f"# {suite} — {arm}, stability over {samples} samples\n",
+            f"{_corpus_line()}; QA `{QA_VERSION}`.\n",
+            *(f"- {k}: {v}" for k, v in details.items()),
+            "",
+            "Each sample is an independent draw of every request (its own cache entries);"
+            " sample 1 is the normal run.\n",
+            _table(
+                [
+                    "Locale",
+                    "Entries",
+                    f"Identical in all {samples}",
+                    "chrF++ between samples",
+                    "chrF++ vs reference, per sample",
+                    "Range",
+                    "QA pass after repair, per sample",
+                    "Pass/fail changes",
+                ],
+                rows,
+            ),
         ]
     )
 

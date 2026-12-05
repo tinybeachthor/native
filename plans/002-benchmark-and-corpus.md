@@ -104,7 +104,7 @@ Categories:
 | Fluent integrity | % messages passing all structural rules (plan 003) | Hard gate: target ≥ 99.5% after repair. |
 | Terminology | Term accuracy = correct mandated terms / expected; DNT preservation rate | From challenge set + Pontoon termbase matches in Firefox data. |
 | Variant correctness | Violations per 100 messages of variant rules (es-MX/es-ES, en-GB) | Plus pairwise chrF(es-ES, es-MX) to check they aren't identical copies or wildly different. |
-| Stability | Exact-match rate and mean chrF between 5 uncached runs of the same request | Measures how much the cache is "hiding". |
+| Stability | Exact-match rate and mean chrF++ between independent samples of the same arm (3 on dev: `native bench stability`) | Measures how much the cache is "hiding", and the noise floor for comparing arms. |
 | QA rules | Precision / recall of each rule on the seeded-error challenge items and on a manually labelled 100-message sample | Rules that fire too often get demoted to warnings. |
 | Repair loop | % fixed by auto-fix, % fixed by re-prompt, % left `needs_review` | |
 | Termbase learning | Precision@k of suggested terms vs Pontoon terminology; inconsistency findings confirmed by a human | Plan 004. |
@@ -184,7 +184,39 @@ messages in four locales); the estimate was $0.18.
 - The references contain errors too ("Acivar buscador", "Actualizar carpeta" for a
   noun), and the models have probably seen them. Compare arms, not absolute scores.
 
-Not known yet: run-to-run stability, and whether a stronger arm is worth its price.
+## Stability and effort medium (2026-12-04)
+
+Two more independent samples of haiku-low and one haiku-medium run on dev: $0.416 in
+all (low $0.128 and $0.131, medium $0.157). Reports:
+`bench/reports/firefox-dev-haiku-low-stability.md`, `firefox-dev-haiku-low-s2.md`,
+`-s3.md`, `firefox-dev-haiku-medium.md`.
+
+| | en-GB | es-ES | es-MX | sk-SK |
+|---|---|---|---|---|
+| Identical in all 3 low samples | 97.3% | 43.0% | 44.0% | 37.0% |
+| chrF++ between low samples | 99.9 | 91.9 | 92.3 | 87.8 |
+| chrF++ vs reference, low (3 samples) | 99.1 | 81.2–81.4 | 79.1–80.3 | 69.4–70.4 |
+| chrF++ vs reference, medium | 99.2 | 81.8 | 80.3 | 70.2 |
+
+- **The cache hides a lot.** Without it, more than half of the Spanish and Slovak
+  entries come out differently on each draw. Most differences are wording ("Pruebe
+  a" / "Intente", "na kartách" / "v kartách"), but some are structure: `[1]` versus
+  `[one]` keys, a different access key, an added `[many]` variant. Any cache miss
+  (new prompt version, model, termbase) churns about 60% of non-English translations,
+  so a prompt bump must not silently re-translate a whole product.
+- **Noise floor.** On 300 entries, the chrF++ of one draw moves by up to 1.2 points.
+  Differences between single runs smaller than about 1.5 points mean nothing; compare
+  arms on several samples or a larger set.
+- **Medium is not measurably better.** It sits at or just above the top of the low
+  range (es-ES +0.4), costs 25% more, and still writes the wrong Slovak decimal form.
+  Medium thinks only 1.3× as much as low (941 output tokens per request against 743).
+  Low stays the default; chrF++ can't see grammar, so this needs M4 checks or human
+  review before it is settled.
+- **QA:** all 17 first-try failures in the four runs (1–2% of entries) are the same
+  missing `id =`, and one repair round fixed every one. Pass/fail never changed
+  between samples.
+
+Not known yet: whether Sonnet or Opus is worth its price.
 
 ## Steps
 

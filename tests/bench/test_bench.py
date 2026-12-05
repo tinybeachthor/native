@@ -150,6 +150,38 @@ def test_scored_run_uses_human_terms_and_counts_repairs(corpus):
     )
 
 
+def test_stability_compares_independent_samples(corpus):
+    from native.bench.stability import compare
+
+    entries = [e for e in corpus.entries if e.source.id in ("update-restart", "tabs-closed")]
+    references = {e.source.id: e.targets["sk-SK"].source for e in entries}
+    draws = iter(range(100))
+
+    def respond(payload):
+        uid = "update-restart" if "`update-restart`" in payload["user"] else "tabs-closed"
+        text = references[uid]
+        if uid == "update-restart" and next(draws) > 0:  # a different wording each draw
+            text = text.replace("Reštartujte", "Spustite znova")
+        return {code: text for code in locales_of(payload)}
+
+    fake = FakeProvider(respond)
+    cache = ResponseCache()
+    runs = [
+        translate(corpus, entries, ["sk-SK"], CachedProvider(fake, cache, sample=n), 2, 1)
+        for n in (1, 2)
+    ]
+    assert len(fake.calls) == 4  # sample 2 is a new draw, not a cache hit
+    result = compare(corpus, entries, runs, "sk-SK")
+    assert (result.identical, result.status_changes) == (1, 0)
+    assert result.pairwise_chrf < 100
+    low, high = result.chrf_range
+    assert high == pytest.approx(100) and low < high
+    text = report.stability_report("s", "a", [result], {})
+    assert "| sk-SK | 2 | 1 (50.0%) |" in text
+    with pytest.raises(ValueError):
+        compare(corpus, entries, runs[:1], "sk-SK")
+
+
 def test_cost_and_prompt_sizes(corpus):
     usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000}
     assert cost(usage, "claude-haiku-5-5") == pytest.approx(0.6)

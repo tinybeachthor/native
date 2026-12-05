@@ -35,6 +35,26 @@ class LocaleScore:
     """Issues left after repair, by rule."""
 
 
+def hypotheses(
+    corpus: Corpus, entries: Sequence[Entry], units: Sequence[Unit | None], locale: str
+) -> list[str]:
+    """Rendered text of each translation; a missing one renders as empty."""
+    terms = corpus.terms[locale]
+    return [
+        rendered_text(e, u, locale, terms) if u is not None else ""
+        for e, u in zip(entries, units, strict=True)
+    ]
+
+
+def run_units(run: TranslationRun, locale: str) -> list[Unit | None]:
+    """Each entry's best candidate in ``locale``, including ``needs_review`` ones."""
+    units: list[Unit | None] = []
+    for result in run.units:
+        loc = result.locales.get(locale)
+        units.append(parse_resource(loc.ftl)[0] if loc is not None and loc.ftl else None)
+    return units
+
+
 def _score(
     entries: Sequence[Entry],
     locale: str,
@@ -46,10 +66,7 @@ def _score(
 ) -> LocaleScore:
     terms = corpus.terms[locale]
     refs = [rendered_text(e, e.targets[locale], locale, terms) for e in entries]
-    hyps = [
-        rendered_text(e, u, locale, terms) if u is not None else ""
-        for e, u in zip(entries, units, strict=True)
-    ]
+    hyps = hypotheses(corpus, entries, units, locale)
     strata = [stratum(e, extract_contract(e.source)) for e in entries]
     by_stratum = {}
     for name in STRATA:
@@ -94,19 +111,17 @@ def score_run(
 ) -> LocaleScore:
     """Score every best candidate, including ``needs_review`` ones; a locale with no
     parseable candidate scores as empty."""
-    units: list[Unit | None] = []
     rules: Counter = Counter()
     first_pass = accepted = 0
     for result in run.units:
         loc = result.locales.get(locale)
-        units.append(parse_resource(loc.ftl)[0] if loc is not None and loc.ftl else None)
         if loc is None:
             rules["(no response)"] += 1
             continue
         accepted += loc.accepted
         first_pass += loc.accepted and loc.attempts == 1
         rules.update(i.rule_id for i in loc.issues)
-    return _score(entries, locale, units, corpus, first_pass, accepted, rules)
+    return _score(entries, locale, run_units(run, locale), corpus, first_pass, accepted, rules)
 
 
 def cost(usage: dict[str, int], model: str) -> float:
